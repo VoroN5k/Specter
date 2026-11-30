@@ -1,0 +1,41 @@
+version: "2"
+
+run:
+  tests: true
+
+linters:
+  default: standard
+  enable:
+    - forbidigo
+  settings:
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^net\.(Dial\w*|Dialer|Resolver|DefaultResolver|Lookup\w*)$
+          pkg: ^net$
+          msg: network access goes through internal/scope only
+        - pattern: ^tls\.(Dial\w*|Dialer)$
+          pkg: ^crypto/tls$
+          msg: network access goes through internal/scope only
+        - pattern: ^http\.(DefaultClient|DefaultTransport|Transport|Client|Get|Post|Head|PostForm|ProxyFromEnvironment|ProxyURL)$
+          pkg: ^net/http$
+          msg: use scope.Client; it enforces scope, limits and audit
+        - pattern: ^exec\.
+          pkg: ^os/exec$
+          msg: only internal/stand may run processes
+  exclusions:
+    rules:
+      # The single network exit: non-test files of internal/scope only.
+      # The path regex matches "<name>.go" where <name> does not end in
+      # "_test" (Go regexp has no lookahead). Do not add other exceptions
+      # (see CLAUDE.md).
+      - path: ^internal/scope/([^/]*[^/t]|([^/]*[^/s])?t|([^/]*[^/e])?st|([^/]*[^/t])?est|([^/]*[^/_])?test)\.go$
+        linters: [forbidigo]
+      # Fixed docker compose commands: non-test files of internal/stand only.
+      - path: ^internal/stand/([^/]*[^/t]|([^/]*[^/s])?t|([^/]*[^/e])?st|([^/]*[^/t])?est|([^/]*[^/_])?test)\.go$
+        linters: [forbidigo]
+        text: only internal/stand may run processes
+
+formatters:
+  enable:
+    - gofmt

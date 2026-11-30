@@ -1,0 +1,18 @@
+# IDE and local tooling
+.idea/
+.vscode/
+.git-sha1-backup/
+
+# Build output
+/specter
+/specter.exe
+/bin/
+
+# Run artefacts: may contain target data, never commit
+/reports/
+*.audit.jsonl
+audit.jsonl
+
+# Secrets
+.env
+.env.*
