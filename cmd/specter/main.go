@@ -41,6 +41,7 @@ const usage = `usage:
                                          classify local results and write JSON to stdout
   specter report confirm <first-results.json> <repeat-results.json> <catalog.yaml>
                                          confirm repeated findings and write JSON to stdout
+  specter report markdown <report.json>  render a local JSON report as Markdown to stdout
   specter diff <old.json> <new.json>      compare local reports and write JSON to stdout
 `
 

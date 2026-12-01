@@ -5,8 +5,8 @@ Last updated 2026-12-01. Update this file at the end of each step.
 ## State
 
 - Local `main` contains baseline diff (`f781830`) and repeat-run
-  confirmation (`1f407c8`). The next step is Markdown report output.
-  At handoff, tracked `origin/main` is nine commits behind local `main`.
+  confirmation (`1f407c8`). Markdown report output is implemented in
+  the working tree, completing step 5.
 - The confirmation step passed `go test -count=1 ./...` (including scope
   and architecture tests), `golangci-lint run` (0 issues), and
   `go build ./...` on 2026-12-01. The saved Vesper v1 artifact still imports.
@@ -24,7 +24,7 @@ Last updated 2026-12-01. Update this file at the end of each step.
   `scope`, `os/exec` outside `stand`, and unlisted third-party imports).
 - CLI today: `version`, `scope check`, `config validate`,
   `stand check|smoke|down`, `recon` (writes `knowledge.json` to the run dir,
-  stand torn down after the run), `report import|confirm`, and `diff`.
+  stand torn down after the run), `report import|confirm|markdown`, and `diff`.
 
 ## What step 4 builds on
 
@@ -105,8 +105,8 @@ Completed work:
 
 ## Step 5 - reporting, confirmation, and diff
 
-The offline baseline diff and repeat-run confirmation are implemented.
-Markdown output remains.
+The offline baseline diff, repeat-run confirmation, and Markdown output
+are implemented.
 
 ### Baseline diff
 
@@ -142,15 +142,19 @@ Markdown output remains.
   and provenance. The existing Vesper exporter emits v1. Synthetic v2
   fixtures cover confirmation until Vesper's launcher supplies provenance.
 
-### Next: Markdown
+### Markdown output
 
-- Discuss and approve the Markdown command and output structure before
-  implementation. Render validated local v1 and v2 JSON reports, preserving
-  finding IDs and statuses. Use synthetic findings to test stable ordering
-  and Markdown escaping of imported fields.
-- The saved Vesper v1 report can exercise the empty-report case. Vesper's
-  producer upgrade is a separate task, and synthetic v2 reports can exercise
-  confirmed findings in the Markdown renderer.
+- `specter report markdown <report.json>` validates a local v1 or v2 report
+  with the same decoder as `diff` and writes Markdown to stdout. Output
+  includes the run state, coverage counts, findings, and diagnostics.
+  Findings and diagnostics are sorted by ID. Imported field values are
+  rendered as single lines of escaped text.
+- CLI tests cover empty v1 reports, v2 confirmation status, stable ordering,
+  unsafe markup, diagnostics, and invalid reports with empty stdout. The
+  saved Vesper v1 report rendered three passes and no findings.
+- Verified with `go test -count=1 ./...`, `golangci-lint run` (0 issues), and
+  `go build ./...` on 2026-12-01. The Docker-gated test and live Vesper
+  confirmation were not run. Vesper's producer still emits v1.
 
 ## Recon backlog
 

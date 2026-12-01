@@ -41,6 +41,12 @@ func (r reportReader) token() (json.Token, error) {
 }
 
 func decodeSnapshot(input io.Reader) (reportSnapshot, error) {
+	return decodeReport(input, nil, nil)
+}
+
+func decodeReport(input io.Reader, visitFinding func(string, Finding) error,
+	visitDiagnostic func(string, results.CheckResult) error,
+) (reportSnapshot, error) {
 	source := &io.LimitedReader{R: input}
 	reader := reportReader{source: source, json: json.NewDecoder(source)}
 	start, err := reader.token()
@@ -82,11 +88,11 @@ func decodeSnapshot(input io.Reader) (reportSnapshot, error) {
 					invalidStatus = true
 				}
 				return validateFinding(finding)
-			}, "finding")
+			}, "finding", visitFinding)
 		case "COVERAGE":
 			r.coverage, err = readValue[map[string]results.Outcome](reader)
 		case "DIAGNOSTICS":
-			diagnostics, err = readIDs(reader, validateDiagnostic, "diagnostic")
+			diagnostics, err = readIDs(reader, validateDiagnostic, "diagnostic", visitDiagnostic)
 		case "RUN_ID":
 			provenance.RunID, err = readValue[string](reader)
 		case "FIXTURE_ID":
@@ -157,7 +163,9 @@ func readValue[T any](reader reportReader) (T, error) {
 	return value, nil
 }
 
-func readIDs[T any](reader reportReader, validate func(T) (string, error), label string) (map[string]struct{}, error) {
+func readIDs[T any](reader reportReader, validate func(T) (string, error), label string,
+	visit func(string, T) error,
+) (map[string]struct{}, error) {
 	start, err := reader.token()
 	if err != nil || start != json.Delim('[') {
 		return nil, fmt.Errorf("invalid JSON array for report %s records", label)
@@ -180,6 +188,11 @@ func readIDs[T any](reader reportReader, validate func(T) (string, error), label
 			return nil, fmt.Errorf("%s %d: duplicate %s ID", label, index, label)
 		}
 		ids[id] = struct{}{}
+		if visit != nil {
+			if err := visit(id, record); err != nil {
+				return nil, fmt.Errorf("%s %d: %w", label, index, err)
+			}
+		}
 	}
 	if end, err := reader.token(); err != nil || end != json.Delim(']') {
 		return nil, fmt.Errorf("invalid JSON array for report %s records", label)

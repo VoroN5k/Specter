@@ -20,6 +20,8 @@ func runReport(args []string, stdout, stderr io.Writer) int {
 		err = importReport(args[1], args[2], stdout)
 	case len(args) == 4 && args[0] == "confirm":
 		err = confirmReport(args[1], args[2], args[3], stdout)
+	case len(args) == 2 && args[0] == "markdown":
+		err = markdownReport(args[1], stdout)
 	default:
 		say(stderr, usage)
 		return 2
@@ -29,6 +31,15 @@ func runReport(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+func markdownReport(path string, stdout io.Writer) error {
+	file, err := openReportInput(path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = file.Close() }()
+	return report.Markdown(file, stdout)
 }
 
 func importReport(resultPath, catalogPath string, stdout io.Writer) error {
