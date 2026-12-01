@@ -39,6 +39,7 @@ const usage = `usage:
                                          write knowledge.json, destroy the stand
   specter report import <results.json> <catalog.yaml>
                                          classify local results and write JSON to stdout
+  specter diff <old.json> <new.json>      compare local reports and write JSON to stdout
 `
 
 // newRunner builds the docker runner; tests replace it with a fake.
@@ -87,6 +88,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return runRecon(ctx, args[1:], stdout, stderr)
 	case "report":
 		return runReport(args[1:], stdout, stderr)
+	case "diff":
+		return runDiff(args[1:], stdout, stderr)
 	default:
 		say(stderr, usage)
 		return 2

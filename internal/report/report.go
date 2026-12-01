@@ -7,6 +7,8 @@ import (
 	"github.com/VoroN5k/specter/internal/results"
 )
 
+const schemaVersion = 1
+
 type Endpoint struct {
 	Operation string `json:"operation"`
 	Resource  string `json:"resource"`
@@ -46,7 +48,7 @@ func Build(artifact results.Artifact, registry *modules.Registry) (Report, error
 		return Report{}, err
 	}
 	report := Report{
-		SchemaVersion: 1,
+		SchemaVersion: schemaVersion,
 		ProjectID:     artifact.ProjectID,
 		State:         artifact.State,
 		Findings:      make([]Finding, 0, len(classified)),

@@ -21,7 +21,7 @@ Last updated 2026-12-01. Update this file at the end of each step.
   `scope`, `os/exec` outside `stand`, and unlisted third-party imports).
 - CLI today: `version`, `scope check`, `config validate`,
   `stand check|smoke|down`, `recon` (writes `knowledge.json` to the run dir,
-  stand torn down after the run), and `report import`.
+  stand torn down after the run), `report import`, and `diff`.
 
 ## What step 4 builds on
 
@@ -100,27 +100,27 @@ Completed work:
   length-prefixed module, check key, operation, and resource, with the
   existing version byte. Test renames and project IDs do not affect it.
 
-## Next: step 5 - reporting, confirmation, and diff
+## Step 5 - reporting, confirmation, and diff
 
-Draft for owner approval. Implement the offline baseline diff first, then
-repeat-run confirmation and Markdown output.
+The offline baseline diff is implemented. Repeat-run confirmation and
+Markdown output remain.
 
 ### Baseline diff
 
-- Read two local reports via the documented `specter diff old.json new.json`
-  command. Accept existing v1 reports and require matching project IDs.
-  Validate IDs against finding keys, reject duplicate findings and conflicting
-  coverage, and order all results by ID.
-- Treat a current violation as `regressed` when a complete baseline recorded
-  an explicit pass for its ID. A current violation absent from the baseline
-  findings is otherwise `new`. A finding present in both is still open.
-- Treat a baseline finding as `fixed` only when a complete current run
-  recorded an explicit pass for that ID. A skipped, errored, missing, or
-  incomplete result leaves the previous finding unverified.
-- Test the command with synthetic reports for each transition, mismatched
-  projects, malformed or contradictory input, and v1 compatibility.
+- Run `specter diff old.json new.json` with two local v1 reports for the
+  same project. It validates finding IDs and report coverage, then writes
+  `project_id` and an ID-sorted `changes` array of `{id, status}` entries to
+  stdout. Findings present in both reports are `open`.
+- A current violation is `regressed` when a complete baseline recorded an
+  explicit pass for that ID. A violation absent from the baseline findings
+  is otherwise `new`.
+- A baseline finding is `fixed` when a complete current report records an
+  explicit pass. A skipped, errored, missing, or otherwise inconclusive
+  result leaves it `unverified`.
+- CLI tests cover all transitions, incomplete runs, malformed and
+  contradictory reports, and large v1 reports with repeated catalog text.
 
-### Confirmation and Markdown
+### Next: confirmation and Markdown
 
 - A first violation remains `suspected`. Promote it to `confirmed` only after
   two complete runs from separate clean fixtures record the same project ID,
