@@ -53,7 +53,8 @@ func DefaultLimits() Limits {
 	return Limits{RatePerSecond: 5, Burst: 5, MaxRequests: 2000, MaxDuration: 30 * time.Minute}
 }
 
-func (l Limits) validate() error {
+// Validate checks l against the hard ceilings.
+func (l Limits) Validate() error {
 	switch {
 	case !(l.RatePerSecond > 0) || l.RatePerSecond > MaxRatePerSecond:
 		return fmt.Errorf("scope: rate %v must be in (0, %v]", l.RatePerSecond, MaxRatePerSecond)
@@ -200,7 +201,7 @@ type Client struct {
 
 // New returns a Client with the given limits. The auditor is mandatory.
 func New(l Limits, a Auditor) (*Client, error) {
-	if err := l.validate(); err != nil {
+	if err := l.Validate(); err != nil {
 		return nil, err
 	}
 	if a == nil {

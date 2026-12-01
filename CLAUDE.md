@@ -121,7 +121,8 @@ new, fixed and regressed findings.
 
 ## How to work with me on this repo
 
-- One step per session; show a short plan first, then implement
+- Several steps per session (start a new session every 2-3 steps or when
+  context gets heavy); show a short plan before each step, then implement
 - Order: (1) skeleton + `scope` + lint + audit log + scope tests,
   (2) config + stand lifecycle, (3) recon + actors, (4) `auth`/`authz`/`ws`
   modules, (5) reporting + verification + diff, (6) `inject`/`files`/`proto`,

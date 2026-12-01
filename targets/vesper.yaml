@@ -1,0 +1,26 @@
+# Vesper (E2E-encrypted messenger) on its Specter stand.
+# The stand compose file lives in the Vesper repo and is git-ignored there.
+name: vesper
+
+stand:
+  project_dir: ../../messenger-web-app
+  compose_files: [docker-compose.specter.yml]
+  startup_timeout: 5m
+  health:
+    - url: http://localhost:14000/api/health   # NestJS API (exempt from proxy auth)
+      expect_status: 200
+    - url: http://localhost:13000/             # Next.js client
+      expect_status: 200
+
+targets:
+  api: http://localhost:13000/api   # through the client proxy, like real users
+  web: http://localhost:13000
+  ws: http://localhost:14000        # Socket.io, path /rt
+
+limits:
+  rate_per_second: 5
+  burst: 5
+  max_requests: 2000
+  max_duration: 30m
+
+reports_dir: ../reports

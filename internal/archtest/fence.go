@@ -17,7 +17,9 @@ const modulePath = "github.com/VoroN5k/specter"
 // (websocket clients, proxy dialers, DNS libraries, x/sys) stays out; when
 // a networking library is needed it must be wrapped inside internal/scope
 // and added here deliberately.
-var thirdPartyAllowlist = map[string]bool{}
+var thirdPartyAllowlist = map[string]bool{
+	"gopkg.in/yaml.v3": true, // config parsing; no network code
+}
 
 // importRule describes where a sensitive standard-library import is allowed.
 type importRule struct {
