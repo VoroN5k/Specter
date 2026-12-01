@@ -34,6 +34,20 @@ func TestDecodeArtifact(t *testing.T) {
 	}
 }
 
+func TestDecodePreservesPrintableTestNames(t *testing.T) {
+	for _, name := range []string{"preserves the caller's session", "Перевіряє «мій сеанс»"} {
+		t.Run(name, func(t *testing.T) {
+			artifact, err := Decode(strings.NewReader(strings.Replace(artifactJSON, "expired-session", name, 1)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := artifact.Results[0].Test.Name; got != name {
+				t.Fatalf("test name = %q, want %q", got, name)
+			}
+		})
+	}
+}
+
 func TestDecodeRejectsInvalidArtifact(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -47,6 +61,10 @@ func TestDecodeRejectsInvalidArtifact(t *testing.T) {
 		{"raw log", `"outcome":"pass"`, `"outcome":"pass","log":"private"`},
 		{"absolute path", "tests/session.spec.ts", "C:/private/session.spec.ts"},
 		{"path traversal", "tests/session.spec.ts", "tests/../../private/session.spec.ts"},
+		{"empty test name", "expired-session", ""},
+		{"multiline test name", "expired-session", `expired\nsession`},
+		{"test name with control character", "expired-session", `expired\u202esession`},
+		{"oversized test name", "expired-session", strings.Repeat("і", 257)},
 		{"concrete query", "/session/{param}", "/session?secret=value"},
 		{"trailing input", "\n}", "\n} {}"},
 	} {

@@ -68,7 +68,8 @@ Do this in order:
   `incomplete`), and a `results` array. Use a stable project ID that matches
   the catalog. Keep input to one UTF-8 JSON document up to 4 MiB.
 - Result: `module`, `check_key`, `operation`, `resource`, `outcome`, and
-  `test` with repository-relative `file` and source test `name`. Use an
+  `test` with repository-relative `file` and a single-line source test
+  `name` of up to 256 printable Unicode characters. Use an
   uppercase HTTP method with a route template (`{param}` for dynamic
   segments), or a Socket.IO direction with an event name. Keep test
   references static and omit credentials, raw logs, and runtime data.

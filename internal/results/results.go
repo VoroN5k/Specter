@@ -10,6 +10,7 @@ import (
 	"path"
 	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/VoroN5k/specter/internal/knowledge"
@@ -95,7 +96,6 @@ var (
 	route      = regexp.MustCompile(`^/([a-zA-Z0-9._~/-]|\{param\})*$`)
 	event      = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.:-]{0,255}$`)
 	testPath   = regexp.MustCompile(`^[a-zA-Z0-9_.@/-]+$`)
-	testName   = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_ .:()/+-]{0,255}$`)
 )
 
 // Validate checks the same invariants for decoded and in-memory artifacts.
@@ -145,7 +145,7 @@ func (r CheckResult) validate() error {
 	if len(r.Test.File) > 256 || !testPath.MatchString(r.Test.File) ||
 		path.IsAbs(r.Test.File) || path.Clean(r.Test.File) != r.Test.File ||
 		r.Test.File == "." || r.Test.File == ".." || strings.HasPrefix(r.Test.File, "../") ||
-		!testName.MatchString(r.Test.Name) || strings.TrimSpace(r.Test.Name) != r.Test.Name {
+		!validTestName(r.Test.Name) {
 		return errors.New("invalid test reference")
 	}
 	switch r.Outcome {
@@ -154,4 +154,10 @@ func (r CheckResult) validate() error {
 	default:
 		return errors.New("invalid check outcome")
 	}
+}
+
+func validTestName(name string) bool {
+	return name != "" && utf8.ValidString(name) && utf8.RuneCountInString(name) <= 256 &&
+		strings.TrimSpace(name) == name &&
+		strings.IndexFunc(name, func(r rune) bool { return !unicode.IsPrint(r) }) == -1
 }
