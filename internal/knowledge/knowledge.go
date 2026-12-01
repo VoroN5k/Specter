@@ -44,8 +44,26 @@ type Surface struct {
 	WSEvents  []WSEvent  `json:"ws_events"`
 }
 
+// Grant records a role Specter gave an actor itself (for example with psql
+// on the stand) so later checks have a privileged actor to compare with. It
+// is intentional test setup, never a finding: report and diff tooling must
+// filter on IntentionalTestSetup, not on wording.
+type Grant struct {
+	Role                 string `json:"role"`
+	Method               string `json:"method"`
+	IntentionalTestSetup bool   `json:"intentional_test_setup"`
+}
+
+// GrantMethodStandDB is a role written directly into the stand database.
+const GrantMethodStandDB = "stand_db_psql"
+
+// SetupGrant is the Grant for a role written into the stand database.
+func SetupGrant(role string) Grant {
+	return Grant{Role: role, Method: GrantMethodStandDB, IntentionalTestSetup: true}
+}
+
 // Actor is a test identity. Password and AccessToken stay in memory only;
-// MarshalJSON masks them.
+// MarshalJSON masks them. Grants explains every role Specter granted itself.
 type Actor struct {
 	Name        string
 	Email       string
@@ -53,6 +71,13 @@ type Actor struct {
 	AccessToken string
 	UserID      string
 	Roles       []string
+	Grants      []Grant
+}
+
+func (a Actor) clone() Actor {
+	a.Roles = append([]string(nil), a.Roles...)
+	a.Grants = append([]Grant(nil), a.Grants...)
+	return a
 }
 
 const mask = "***"
@@ -73,7 +98,8 @@ func (a Actor) MarshalJSON() ([]byte, error) {
 		AccessToken string   `json:"access_token,omitempty"`
 		UserID      string   `json:"user_id,omitempty"`
 		Roles       []string `json:"roles,omitempty"`
-	}{a.Name, a.Email, maskIfSet(a.Password), maskIfSet(a.AccessToken), a.UserID, a.Roles})
+		Grants      []Grant  `json:"grants,omitempty"`
+	}{a.Name, a.Email, maskIfSet(a.Password), maskIfSet(a.AccessToken), a.UserID, a.Roles, a.Grants})
 }
 
 // Snapshot is a point-in-time copy of the store.
@@ -157,8 +183,7 @@ func (s *Store) AddWSEvent(direction, name, source string) {
 func (s *Store) SetActor(a Actor) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	a.Roles = append([]string(nil), a.Roles...)
-	s.actors[a.Name] = a
+	s.actors[a.Name] = a.clone()
 }
 
 // Actor returns the named actor with its secrets.
@@ -166,8 +191,7 @@ func (s *Store) Actor(name string) (Actor, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a, ok := s.actors[name]
-	a.Roles = append([]string(nil), a.Roles...)
-	return a, ok
+	return a.clone(), ok
 }
 
 // Note records a free-form observation.
@@ -216,8 +240,7 @@ func (s *Store) Snapshot() Snapshot {
 	})
 
 	for _, a := range s.actors {
-		a.Roles = append([]string(nil), a.Roles...)
-		out.Actors = append(out.Actors, a)
+		out.Actors = append(out.Actors, a.clone())
 	}
 	sort.Slice(out.Actors, func(i, j int) bool { return out.Actors[i].Name < out.Actors[j].Name })
 	out.Notes = append([]string(nil), s.notes...)

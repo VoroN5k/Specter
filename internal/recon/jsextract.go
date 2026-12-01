@@ -28,6 +28,14 @@ var (
 
 // reservedEvents are Socket.IO lifecycle names and common emitter events of
 // other libraries; they say nothing about the application's protocol.
+//
+// The filter would hide an application event that reuses one of these names,
+// so it is checked per target. Vesper, 2026-12-01: every emit/on/once and
+// @SubscribeMessage name in client/src and server/src was compared with this
+// list; the only overlaps are real Socket.IO lifecycle events (connect,
+// disconnect, connect_error, client side) and Redis client events (ready,
+// error, server side). Repeat the check when a profile for another project
+// is added or this list grows.
 var reservedEvents = map[string]bool{
 	"connect": true, "disconnect": true, "connect_error": true, "disconnecting": true,
 	"reconnect": true, "reconnect_attempt": true, "reconnect_error": true,

@@ -282,4 +282,11 @@ func writeKnowledge(k *knowledge.Store, path string, stdout, stderr io.Writer) {
 	}
 	say(stdout, "knowledge: %d page(s), %d endpoint(s), %d socket event(s), %d actor(s) -> %s\n",
 		len(snap.Surface.Pages), len(snap.Surface.Endpoints), len(snap.Surface.WSEvents), len(snap.Actors), path)
+	for _, a := range snap.Actors {
+		for _, g := range a.Grants {
+			if g.IntentionalTestSetup {
+				say(stdout, "  %s: role %s granted by Specter (intentional test setup, not a finding)\n", a.Name, g.Role)
+			}
+		}
+	}
 }

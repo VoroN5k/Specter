@@ -23,12 +23,20 @@ import (
 // fakeRunner records docker invocations and answers by subcommand.
 type fakeRunner struct {
 	calls   [][]string
+	stdins  [][]byte // stdin of each call; nil for Docker
 	outputs map[string][]byte
 	errs    map[string]error
 }
 
+func (f *fakeRunner) DockerInput(ctx context.Context, dir string, stdin []byte, args ...string) ([]byte, error) {
+	out, err := f.Docker(ctx, dir, args...)
+	f.stdins[len(f.stdins)-1] = append([]byte(nil), stdin...)
+	return out, err
+}
+
 func (f *fakeRunner) Docker(_ context.Context, _ string, args ...string) ([]byte, error) {
 	f.calls = append(f.calls, append([]string(nil), args...))
+	f.stdins = append(f.stdins, nil)
 	key := subcommand(args)
 	return f.outputs[key], f.errs[key]
 }
@@ -162,8 +170,9 @@ func TestCommandsAreFixed(t *testing.T) {
 		t.Fatal(err)
 	}
 	down := append(append([]string(nil), base...), "down", "--volumes", "--remove-orphans", "--timeout", "10")
-	up := append(append([]string(nil), base...), "up", "--detach", "--build", "--remove-orphans")
-	want := [][]string{down, up, down} // Up clears leftovers of a crashed run first
+	build := append(append([]string(nil), base...), "build")
+	up := append(append([]string(nil), base...), "up", "--detach", "--no-build", "--remove-orphans")
+	want := [][]string{down, build, up, down} // Up clears leftovers of a crashed run first
 	if !reflect.DeepEqual(f.runner.calls, want) {
 		t.Fatalf("calls:\n got %q\nwant %q", f.runner.calls, want)
 	}
@@ -350,6 +359,24 @@ func TestWaitHealthyTimesOut(t *testing.T) {
 	if !errors.Is(err, ErrNotHealthy) || !strings.Contains(err.Error(), "503") {
 		t.Fatalf("err = %v, want ErrNotHealthy mentioning 503", err)
 	}
+	if !errors.Is(err, ErrHealthBadStatus) || errors.Is(err, ErrHealthNoAnswer) {
+		t.Fatalf("err = %v, want ErrHealthBadStatus only", err)
+	}
+}
+
+// A stand whose app never starts listening must not look like one that
+// answers with an error: the two need different fixes.
+func TestWaitHealthyNoAnswer(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	dead := srv.URL
+	srv.Close()
+	f := newFixture(t, goodRawCompose, goodConfigJSON())
+	f.stand.timeout = 100 * time.Millisecond
+	f.stand.health = []config.HealthCheck{{URL: dead + "/api/health", ExpectStatus: 200}}
+	err := f.stand.WaitHealthy(context.Background(), newScopeClient(t))
+	if !errors.Is(err, ErrNotHealthy) || !errors.Is(err, ErrHealthNoAnswer) || errors.Is(err, ErrHealthBadStatus) {
+		t.Fatalf("err = %v, want ErrHealthNoAnswer only", err)
+	}
 }
 
 func TestSessionAlwaysTearsDown(t *testing.T) {
@@ -357,34 +384,49 @@ func TestSessionAlwaysTearsDown(t *testing.T) {
 	t.Cleanup(healthy.Close)
 	sick := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(500) }))
 	t.Cleanup(sick.Close)
+	gone := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	gone.Close()
 	boom := errors.New("module failed")
+	dockerErr := errors.New("exit status 1")
 
 	cases := []struct {
 		name      string
 		healthURL string
-		upErr     error
+		errs      map[string]error
 		fn        func(context.Context) error
 		wantErr   error
 		wantVerbs []string
 	}{
 		{"success", healthy.URL, nil, func(context.Context) error { return nil }, nil,
-			[]string{"context", "config", "down", "up", "down"}},
+			[]string{"context", "config", "down", "build", "up", "down"}},
 		{"work fails", healthy.URL, nil, func(context.Context) error { return boom }, boom,
-			[]string{"context", "config", "down", "up", "down"}},
-		{"never healthy", sick.URL, nil, nil, ErrNotHealthy,
-			[]string{"context", "config", "down", "up", "logs", "down"}},
-		{"up fails", healthy.URL, errors.New("build failed"), nil, ErrStandFailed,
-			[]string{"context", "config", "down", "up", "logs", "down"}},
+			[]string{"context", "config", "down", "build", "up", "down"}},
+		{"health answers with error", sick.URL, nil, nil, ErrHealthBadStatus,
+			[]string{"context", "config", "down", "build", "up", "logs", "down"}},
+		{"health never answers", gone.URL, nil, nil, ErrHealthNoAnswer,
+			[]string{"context", "config", "down", "build", "up", "logs", "down"}},
+		{"build fails", healthy.URL, map[string]error{"build": dockerErr}, nil, ErrBuildFailed,
+			[]string{"context", "config", "down", "build", "logs", "down"}},
+		{"up fails", healthy.URL, map[string]error{"up": dockerErr}, nil, ErrStandFailed,
+			[]string{"context", "config", "down", "build", "up", "logs", "down"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t, goodRawCompose, goodConfigJSON())
 			f.stand.timeout = 100 * time.Millisecond
 			f.stand.health = []config.HealthCheck{{URL: tc.healthURL, ExpectStatus: 200}}
-			f.runner.errs["up"] = tc.upErr
+			for k, v := range tc.errs {
+				f.runner.errs[k] = v
+			}
 			err := f.stand.Session(context.Background(), newScopeClient(t), tc.fn)
 			if tc.wantErr == nil && err != nil || tc.wantErr != nil && !errors.Is(err, tc.wantErr) {
 				t.Fatalf("Session = %v, want %v", err, tc.wantErr)
+			}
+			// Each cause must be told apart from the others.
+			for _, other := range []error{ErrBuildFailed, ErrStandFailed, ErrHealthNoAnswer, ErrHealthBadStatus} {
+				if other != tc.wantErr && errors.Is(err, other) {
+					t.Fatalf("Session = %v, also matches %v", err, other)
+				}
 			}
 			if got := f.runner.verbs(); !reflect.DeepEqual(got, tc.wantVerbs) {
 				t.Fatalf("verbs = %q, want %q", got, tc.wantVerbs)
@@ -427,7 +469,7 @@ func TestSessionTearsDownAfterCancel(t *testing.T) {
 
 var adminPromotion = profile.Promotion{
 	Service: "db", User: "vesper", Database: "vesper_specter",
-	SQL:          `UPDATE "User" SET role = 'ADMIN' WHERE email = '{email}'`,
+	SQL:          `UPDATE "User" SET role = 'ADMIN' WHERE email = :'email'`,
 	ExpectOutput: "UPDATE 1",
 }
 
@@ -440,10 +482,55 @@ func TestPromoteRunsFixedPsqlCommand(t *testing.T) {
 	}
 	file := filepath.Join(f.dir, "docker-compose.specter.yml")
 	want := []string{"compose", "--project-name", "specter-vesper", "--project-directory", f.dir, "-f", file,
-		"exec", "-T", "db", "psql", "-X", "-v", "ON_ERROR_STOP=1", "-U", "vesper", "-d", "vesper_specter",
-		"-c", `UPDATE "User" SET role = 'ADMIN' WHERE email = '` + email + `'`}
+		"exec", "-T", "db", "psql", "-X", "-v", "ON_ERROR_STOP=1", "-v", "email=" + email,
+		"-U", "vesper", "-d", "vesper_specter", "-f", "-"}
 	if len(f.runner.calls) != 1 || !reflect.DeepEqual(f.runner.calls[0], want) {
 		t.Fatalf("calls:\n got %q\nwant %q", f.runner.calls, want)
+	}
+	if got := string(f.runner.stdins[0]); got != adminPromotion.SQL+"\n" {
+		t.Fatalf("stdin = %q, want the profile SQL unchanged", got)
+	}
+}
+
+// hostileValues break naive SQL concatenation in different ways: a quote
+// ends the literal, a backslash escapes the closing quote, a semicolon
+// starts a new statement, and psql syntax could be re-read as a command.
+var hostileValues = []string{
+	`x'; DROP TABLE promo_probe; --`,
+	`a\'; DROP TABLE promo_probe; --`,
+	`a\`,
+	`a; DROP TABLE promo_probe`,
+	`:'email' \! echo pwned`,
+	`$$; DROP TABLE promo_probe; $$`,
+	`"double" quotes`,
+}
+
+// The email reaches psql only as the value of -v email=…; the SQL text is
+// the profile template byte for byte, whatever the value holds. psql quotes
+// :'email' itself (proved against a real psql in TestPsqlQuotesHostileValues).
+func TestPsqlGetsEmailOnlyAsVariable(t *testing.T) {
+	for _, email := range hostileValues {
+		f := newFixture(t, goodRawCompose, goodConfigJSON())
+		f.runner.outputs["exec"] = []byte("UPDATE 1\n")
+		if err := f.stand.runPsql(context.Background(), adminPromotion, email); err != nil {
+			t.Fatalf("runPsql(%q): %v", email, err)
+		}
+		if got := string(f.runner.stdins[0]); got != adminPromotion.SQL+"\n" {
+			t.Errorf("value %q changed the SQL: %q", email, got)
+		}
+		args := f.runner.calls[0]
+		n := 0
+		for i, a := range args {
+			if strings.Contains(a, email) {
+				n++
+				if a != "email="+email || args[i-1] != "-v" {
+					t.Errorf("value %q in argv as %q", email, a)
+				}
+			}
+		}
+		if n != 1 {
+			t.Errorf("value %q appears %d times in argv", email, n)
+		}
 	}
 }
 

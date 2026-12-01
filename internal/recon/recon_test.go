@@ -2,6 +2,7 @@ package recon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -237,5 +238,24 @@ func TestMaxPagesIsHonoured(t *testing.T) {
 	}
 	if pages > 3 {
 		t.Fatalf("fetched %d pages, want <= 3: %v", pages, app.hits)
+	}
+}
+
+// A client that serves an error page (e.g. a broken build behind a healthy
+// proxy) must stop recon instead of producing an empty surface.
+func TestRunFailsWhenStartPageIsBroken(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+	}))
+	t.Cleanup(srv.Close)
+	gone := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	gone.Close()
+	for _, web := range []string{srv.URL, gone.URL} {
+		k := knowledge.New()
+		targets := config.Endpoints{API: web + "/api", Web: web}
+		err := Run(context.Background(), newClient(t), k, targets, DefaultOptions())
+		if !errors.Is(err, ErrStartPage) {
+			t.Errorf("Run(%s) = %v, want ErrStartPage", web, err)
+		}
 	}
 }

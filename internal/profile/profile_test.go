@@ -40,7 +40,7 @@ promotions:
     service: db
     user: vesper
     database: vesper_specter
-    sql: UPDATE "User" SET role = 'ADMIN' WHERE email = '{email}'
+    sql: UPDATE "User" SET role = 'ADMIN' WHERE email = :'email'
     expect_output: UPDATE 1
 `
 
@@ -77,15 +77,16 @@ func TestRenderJSON(t *testing.T) {
 	}
 }
 
-func TestRenderSQLRejectsUnsafeValues(t *testing.T) {
+// CheckEmail is a second barrier only: psql quotes the value itself (see
+// stand.Promote), so the SQL is safe even without it.
+func TestCheckEmailRejectsUnusualValues(t *testing.T) {
 	p, err := Parse([]byte(validProfile))
 	if err != nil {
 		t.Fatal(err)
 	}
 	pr := p.Promotions["global_admin"]
-	sql, err := pr.RenderSQL(Values{Email: "bystander-ab12cd34@specter.localhost"})
-	if err != nil || !strings.Contains(sql, "'bystander-ab12cd34@specter.localhost'") {
-		t.Fatalf("RenderSQL = %q, %v", sql, err)
+	if err := pr.CheckEmail("bystander-ab12cd34@specter.localhost"); err != nil {
+		t.Fatalf("CheckEmail rejected a generated address: %v", err)
 	}
 	for _, bad := range []string{
 		"x'; DROP TABLE \"User\"; --@specter.localhost",
@@ -94,8 +95,8 @@ func TestRenderSQLRejectsUnsafeValues(t *testing.T) {
 		"a b@specter.localhost",
 		"",
 	} {
-		if _, err := pr.RenderSQL(Values{Email: bad}); err == nil {
-			t.Errorf("RenderSQL accepted %q", bad)
+		if err := pr.CheckEmail(bad); err == nil {
+			t.Errorf("CheckEmail accepted %q", bad)
 		}
 	}
 }
@@ -119,8 +120,10 @@ func TestParseRejects(t *testing.T) {
 		"missing token field":    mutate("token_field: accessToken", "token_field: \"\""),
 		"bad user_id mode":       mutate("user_id: jwt_sub", "user_id: guess"),
 		"bad method":             mutate("method: POST\n    path: /auth/login", "method: TRACE\n    path: /auth/login"),
-		"multi statement sql":    mutate("WHERE email = '{email}'", "WHERE email = '{email}'; DELETE FROM \"User\""),
-		"sql without email":      mutate("WHERE email = '{email}'", "WHERE id = 1"),
+		"multi statement sql":    mutate("WHERE email = :'email'", "WHERE email = :'email'; DELETE FROM \"User\""),
+		"sql without email":      mutate("WHERE email = :'email'", "WHERE id = 1"),
+		"sql spliced email":      mutate("WHERE email = :'email'", "WHERE email = '{email}'"),
+		"sql meta-command":       mutate("WHERE email = :'email'", `WHERE email = :'email' \! id`),
 		"bad service":            mutate("service: db", "service: \"db; rm -rf /\""),
 		"bad email domain":       mutate("email_domain: specter.localhost", "email_domain: gmail.com"),
 		"unknown placeholder":    mutate(`nickname: "{nickname}"`, `nickname: "{secret}"`),

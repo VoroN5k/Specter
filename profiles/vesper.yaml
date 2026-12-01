@@ -42,5 +42,6 @@ promotions:
     service: db
     user: vesper
     database: vesper_specter
-    sql: UPDATE "User" SET role = 'ADMIN' WHERE email = '{email}'
+    # :'email' is a psql variable: psql quotes the actor's email itself.
+    sql: UPDATE "User" SET role = 'ADMIN' WHERE email = :'email'
     expect_output: UPDATE 1

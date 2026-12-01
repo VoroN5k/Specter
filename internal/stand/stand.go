@@ -27,10 +27,20 @@ import (
 var (
 	// ErrUnsafeStand is returned when preflight finds an unsafe stand.
 	ErrUnsafeStand = errors.New("stand: unsafe stand configuration")
-	// ErrStandFailed is returned when docker compose fails to start the stand.
-	ErrStandFailed = errors.New("stand: failed to start")
-	// ErrNotHealthy is returned when health checks do not pass in time.
+	// ErrBuildFailed is returned when `docker compose build` fails: the
+	// target application itself did not build.
+	ErrBuildFailed = errors.New("stand: build failed (the target app did not build)")
+	// ErrStandFailed is returned when the built containers fail to start.
+	ErrStandFailed = errors.New("stand: containers failed to start")
+	// ErrNotHealthy is returned when health checks do not pass in time. It
+	// always comes with ErrHealthNoAnswer or ErrHealthBadStatus (or both).
 	ErrNotHealthy = errors.New("stand: not healthy")
+	// ErrHealthNoAnswer: a health URL never answered (the app did not start
+	// listening).
+	ErrHealthNoAnswer = errors.New("health check got no answer")
+	// ErrHealthBadStatus: a health URL answered, but with the wrong status
+	// (the app is up and reports a problem).
+	ErrHealthBadStatus = errors.New("health check answered with a wrong status")
 )
 
 const (
@@ -43,6 +53,8 @@ const (
 // Runner executes `docker <args...>` in dir and returns stdout.
 type Runner interface {
 	Docker(ctx context.Context, dir string, args ...string) ([]byte, error)
+	// DockerInput is Docker with stdin.
+	DockerInput(ctx context.Context, dir string, stdin []byte, args ...string) ([]byte, error)
 }
 
 // Stand is one target's disposable stand.
@@ -287,14 +299,19 @@ func checkConfig(data []byte, project string) error {
 }
 
 // Up removes leftovers of an earlier run, then builds and starts the stand.
+// Build and start are separate steps so a broken build of the target app is
+// reported as ErrBuildFailed, not as a stand that failed to start.
 func (s *Stand) Up(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, upTimeout)
 	defer cancel()
 	if err := s.Down(ctx); err != nil {
 		return err
 	}
-	if _, err := s.runner.Docker(ctx, s.dir, s.compose("up", "--detach", "--build", "--remove-orphans")...); err != nil {
-		return err
+	if _, err := s.runner.Docker(ctx, s.dir, s.compose("build")...); err != nil {
+		return fmt.Errorf("%w: %v", ErrBuildFailed, err)
+	}
+	if _, err := s.runner.Docker(ctx, s.dir, s.compose("up", "--detach", "--no-build", "--remove-orphans")...); err != nil {
+		return fmt.Errorf("%w: %v", ErrStandFailed, err)
 	}
 	return nil
 }
@@ -308,18 +325,27 @@ func (s *Stand) Down(ctx context.Context) error {
 	return nil
 }
 
-// Promote grants a role inside the running stand's database with one psql
-// statement. The statement comes from the profile; the only substituted
-// value (the actor's email) is checked by RenderSQL first, and psql runs
-// without a shell, so neither SQL nor argv can be injected.
+// Promote grants a role inside the running stand's database with the
+// profile's single SQL statement. The actor's email is checked by
+// CheckEmail as a second barrier; the first is runPsql, which never puts
+// the value into SQL text.
 func (s *Stand) Promote(ctx context.Context, p profile.Promotion, v profile.Values) error {
-	sql, err := p.RenderSQL(v)
-	if err != nil {
+	if err := p.CheckEmail(v.Email); err != nil {
 		return err
 	}
-	out, err := s.runner.Docker(ctx, s.dir, s.compose(
-		"exec", "-T", p.Service, "psql", "-X", "-v", "ON_ERROR_STOP=1",
-		"-U", p.User, "-d", p.Database, "-c", sql)...)
+	return s.runPsql(ctx, p, v.Email)
+}
+
+// runPsql feeds the profile SQL to psql on stdin and binds the email as the
+// psql variable "email", which the SQL references as :'email' and psql
+// quotes as a literal. The value only ever travels as one argv element (no
+// shell) and is never part of the SQL text, so quotes, backslashes and
+// semicolons in it stay data. (psql does not interpolate variables in -c,
+// hence stdin.)
+func (s *Stand) runPsql(ctx context.Context, p profile.Promotion, email string) error {
+	out, err := s.runner.DockerInput(ctx, s.dir, []byte(p.SQL+"\n"), s.compose(
+		"exec", "-T", p.Service, "psql", "-X", "-v", "ON_ERROR_STOP=1", "-v", "email="+email,
+		"-U", p.User, "-d", p.Database, "-f", "-")...)
 	if err != nil {
 		return fmt.Errorf("stand: promote: %w", err)
 	}
@@ -347,6 +373,7 @@ func (s *Stand) WaitHealthy(ctx context.Context, c *scope.Client) error {
 	deadline := time.Now().Add(s.timeout)
 	ok := make([]bool, len(s.health))
 	last := make([]string, len(s.health))
+	answered := make([]bool, len(s.health)) // last attempt got an HTTP response
 	for {
 		all := true
 		for i, h := range s.health {
@@ -358,9 +385,9 @@ func (s *Stand) WaitHealthy(ctx context.Context, c *scope.Client) error {
 			case isFatal(err):
 				return err
 			case err != nil:
-				last[i], all = err.Error(), false
+				last[i], answered[i], all = err.Error(), false, false
 			case status != h.ExpectStatus:
-				last[i], all = fmt.Sprintf("status %d, want %d", status, h.ExpectStatus), false
+				last[i], answered[i], all = fmt.Sprintf("status %d, want %d", status, h.ExpectStatus), true, false
 			default:
 				ok[i] = true
 			}
@@ -369,13 +396,24 @@ func (s *Stand) WaitHealthy(ctx context.Context, c *scope.Client) error {
 			return nil
 		}
 		if time.Now().After(deadline) {
-			var failing []string
+			var noAnswer, badStatus []string
 			for i, h := range s.health {
-				if !ok[i] {
-					failing = append(failing, h.URL+": "+last[i])
+				switch {
+				case ok[i]:
+				case answered[i]:
+					badStatus = append(badStatus, h.URL+": "+last[i])
+				default:
+					noAnswer = append(noAnswer, h.URL+": "+last[i])
 				}
 			}
-			return fmt.Errorf("%w after %v: %s", ErrNotHealthy, s.timeout, strings.Join(failing, "; "))
+			var errs []error
+			if len(noAnswer) > 0 {
+				errs = append(errs, fmt.Errorf("%w: %s", ErrHealthNoAnswer, strings.Join(noAnswer, "; ")))
+			}
+			if len(badStatus) > 0 {
+				errs = append(errs, fmt.Errorf("%w: %s", ErrHealthBadStatus, strings.Join(badStatus, "; ")))
+			}
+			return fmt.Errorf("%w after %v: %w", ErrNotHealthy, s.timeout, errors.Join(errs...))
 		}
 		select {
 		case <-ctx.Done():
@@ -425,7 +463,7 @@ func (s *Stand) Session(ctx context.Context, c *scope.Client, fn func(context.Co
 	}()
 	if err := s.Up(ctx); err != nil {
 		s.dumpLogs(ctx)
-		return fmt.Errorf("%w: %v", ErrStandFailed, err)
+		return err
 	}
 	if err := s.WaitHealthy(ctx, c); err != nil {
 		s.dumpLogs(ctx)

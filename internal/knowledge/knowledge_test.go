@@ -85,3 +85,25 @@ func TestConcurrentUse(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+// Roles Specter grants itself must stay machine-distinguishable from
+// anything a module finds, so reports and diffs can filter them out.
+func TestGrantIsMarkedIntentional(t *testing.T) {
+	k := New()
+	grants := []Grant{SetupGrant("global_admin")}
+	k.SetActor(Actor{Name: "bystander", Roles: []string{"global_admin"}, Grants: grants})
+	grants[0].Role = "changed"
+
+	a, _ := k.Actor("bystander")
+	if len(a.Grants) != 1 || a.Grants[0].Role != "global_admin" || !a.Grants[0].IntentionalTestSetup {
+		t.Fatalf("grants = %+v", a.Grants)
+	}
+	data, err := json.Marshal(k.Snapshot().Actors[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `"grants":[{"role":"global_admin","method":"stand_db_psql","intentional_test_setup":true}]`
+	if !strings.Contains(string(data), want) {
+		t.Fatalf("json = %s, want %s", data, want)
+	}
+}

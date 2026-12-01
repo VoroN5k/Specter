@@ -19,9 +19,17 @@ type ExecRunner struct {
 
 // Docker runs `docker args...` in dir with COMPOSE_* variables removed.
 func (r ExecRunner) Docker(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	return r.DockerInput(ctx, dir, nil, args...)
+}
+
+// DockerInput is Docker with stdin; nil stdin reads nothing.
+func (r ExecRunner) DockerInput(ctx context.Context, dir string, stdin []byte, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "docker", args...)
 	cmd.Dir = dir
 	cmd.Env = filteredEnv(os.Environ())
+	if stdin != nil {
+		cmd.Stdin = bytes.NewReader(stdin)
+	}
 	var stdout bytes.Buffer
 	stderr := &tailBuffer{max: 4 << 10}
 	cmd.Stdout = &stdout

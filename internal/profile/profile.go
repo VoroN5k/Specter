@@ -26,8 +26,8 @@ var (
 	actorNameRe   = regexp.MustCompile(`^[a-z][a-z0-9-]{0,15}$`)
 	identRe       = regexp.MustCompile(`^[a-z0-9_-]{1,63}$`)
 	placeholderRe = regexp.MustCompile(`\{[A-Za-z_]+\}`)
-	// safeEmailRe limits values substituted into SQL: no quotes, spaces or
-	// upper case can get through.
+	// safeEmailRe is the shape of generated actor addresses (see
+	// Promotion.CheckEmail): no quotes, spaces or upper case.
 	safeEmailRe = regexp.MustCompile(`^[a-z0-9._+-]{1,64}@[a-z0-9.-]{1,190}$`)
 )
 
@@ -269,11 +269,18 @@ func (pr Promotion) validate() error {
 	if strings.Contains(pr.SQL, ";") || len(pr.SQL) > 1000 {
 		return errors.New("sql must be a single statement without ';'")
 	}
-	if !strings.Contains(pr.SQL, "'{email}'") {
-		return errors.New("sql must reference the actor as '{email}'")
+	// The SQL is fed to psql as a script, with the email bound as the psql
+	// variable :'email' (psql quotes it). Text placeholders would splice the
+	// value into SQL, and a backslash would start a psql meta-command such
+	// as \! (a shell in the database container).
+	if !strings.Contains(pr.SQL, ":'email'") {
+		return errors.New("sql must reference the actor as :'email' (a psql variable)")
 	}
-	if err := checkPlaceholders(pr.SQL, "sql"); err != nil {
-		return err
+	if placeholderRe.MatchString(pr.SQL) {
+		return errors.New("sql must not use {placeholders}; use :'email'")
+	}
+	if strings.Contains(pr.SQL, `\`) {
+		return errors.New(`sql must not contain '\' (psql meta-commands)`)
 	}
 	if pr.ExpectOutput == "" {
 		return errors.New("expect_output is required")
@@ -281,11 +288,12 @@ func (pr Promotion) validate() error {
 	return nil
 }
 
-// RenderSQL fills '{email}' after checking the value cannot break out of
-// the quoted SQL literal.
-func (pr Promotion) RenderSQL(v Values) (string, error) {
-	if !safeEmailRe.MatchString(v.Email) {
-		return "", fmt.Errorf("profile: unsafe value for SQL: %q", v.Email)
+// CheckEmail is a second barrier before a promotion runs: generated actor
+// addresses never contain quotes, spaces or upper case. The SQL is safe
+// without it, because psql quotes :'email' itself.
+func (pr Promotion) CheckEmail(email string) error {
+	if !safeEmailRe.MatchString(email) {
+		return fmt.Errorf("profile: unexpected actor email %q", email)
 	}
-	return strings.ReplaceAll(pr.SQL, "{email}", v.Email), nil
+	return nil
 }

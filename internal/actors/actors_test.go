@@ -52,7 +52,7 @@ promotions:
     service: db
     user: vesper
     database: vesper_specter
-    sql: UPDATE "User" SET role = 'ADMIN' WHERE email = '{email}'
+    sql: UPDATE "User" SET role = 'ADMIN' WHERE email = :'email'
     expect_output: UPDATE 1
 `
 
@@ -225,6 +225,13 @@ func TestCreateActors(t *testing.T) {
 	}
 	if b, _ := k.Actor("bystander"); len(b.Roles) != 1 || b.Roles[0] != "global_admin" {
 		t.Errorf("bystander roles = %v", b.Roles)
+	}
+	// The promotion is test setup, recorded as such, never as a finding.
+	if b, _ := k.Actor("bystander"); len(b.Grants) != 1 || b.Grants[0] != knowledge.SetupGrant("global_admin") {
+		t.Errorf("bystander grants = %+v", b.Grants)
+	}
+	if a, _ := k.Actor("attacker"); len(a.Grants) != 0 {
+		t.Errorf("attacker grants = %+v", a.Grants)
 	}
 	if len(prom.calls) != 1 || prom.calls[0] != "bystander-ab12cd34@specter.localhost" {
 		t.Errorf("promoter calls = %q", prom.calls)

@@ -40,6 +40,11 @@ func DefaultOptions() Options {
 // Actor is the audit-log name of recon traffic.
 const Actor = "recon"
 
+// ErrStartPage is returned when targets.web does not answer with a 2xx page.
+// Crawling on would only record an error page and report an empty surface
+// as if the app had none (e.g. a broken client build behind a live proxy).
+var ErrStartPage = errors.New("recon: start page is broken")
+
 type item struct {
 	url    *url.URL
 	depth  int
@@ -79,6 +84,9 @@ func Run(ctx context.Context, c *scope.Client, k *knowledge.Store, targets confi
 		cr.apiBase = strings.TrimSuffix(api.Path, "/")
 	}
 	cr.enqueue(start, 0, false)
+	if err := cr.checkStart(ctx); err != nil {
+		return err
+	}
 	for len(cr.queue) > 0 {
 		it := cr.queue[0]
 		cr.queue = cr.queue[1:]
@@ -157,7 +165,34 @@ func (cr *crawler) fetch(ctx context.Context, u *url.URL) (*http.Response, []byt
 	return resp, body, err
 }
 
+// checkStart visits the start page first and stops recon unless it answers
+// 2xx (after redirects).
+func (cr *crawler) checkStart(ctx context.Context) error {
+	it := cr.queue[0]
+	cr.queue = cr.queue[1:]
+	status, err := cr.visitPage(ctx, it)
+	switch {
+	case isFatal(err):
+		return err
+	case err != nil:
+		return fmt.Errorf("%w: %s: %v", ErrStartPage, it.url, err)
+	case status < 200 || status > 299:
+		return fmt.Errorf("%w: %s answered %d", ErrStartPage, it.url, status)
+	}
+	return nil
+}
+
 func (cr *crawler) visit(ctx context.Context, it item) error {
+	_, err := cr.visitPage(ctx, it)
+	if err != nil && !isFatal(err) {
+		return nil // recorded and skipped
+	}
+	return err
+}
+
+// visitPage fetches one item and records what it found. It returns the
+// final status of a page and any request error.
+func (cr *crawler) visitPage(ctx context.Context, it item) (int, error) {
 	resp, body, err := cr.fetch(ctx, it.url)
 	if it.script {
 		cr.scripts++
@@ -165,20 +200,17 @@ func (cr *crawler) visit(ctx context.Context, it item) error {
 		cr.pages++
 	}
 	if err != nil {
-		if isFatal(err) {
-			return err
-		}
-		if !it.script {
+		if !isFatal(err) && !it.script {
 			cr.k.AddPage(knowledge.Page{URL: it.url.String()})
 		}
-		return nil
+		return 0, err
 	}
 	ctype := resp.Header.Get("Content-Type")
 	if it.script {
 		if resp.StatusCode == http.StatusOK {
 			cr.readScript(it, string(body))
 		}
-		return nil
+		return resp.StatusCode, nil
 	}
 	cr.k.AddPage(knowledge.Page{URL: it.url.String(), Status: resp.StatusCode, ContentType: ctype})
 	// A redirect (e.g. "/" -> "/chat" for a signed-in actor) lands on a page
@@ -190,7 +222,7 @@ func (cr *crawler) visit(ctx context.Context, it item) error {
 	if strings.Contains(strings.ToLower(ctype), "text/html") {
 		cr.readHTML(resp.Request.URL, it.depth, body)
 	}
-	return nil
+	return resp.StatusCode, nil
 }
 
 // readScript records endpoints, events, more chunks and client routes.

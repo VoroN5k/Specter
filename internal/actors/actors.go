@@ -186,6 +186,7 @@ func (b *builder) create(ctx context.Context, spec profile.ActorSpec, prom Promo
 			return nil, knowledge.Actor{}, fmt.Errorf("promote %s: %w", spec.Promote, err)
 		}
 		actor.Roles = append(actor.Roles, spec.Promote)
+		actor.Grants = append(actor.Grants, knowledge.SetupGrant(spec.Promote))
 	}
 	return &Session{Name: spec.Name, Client: c, AccessToken: token, UserID: actor.UserID}, actor, nil
 }
