@@ -103,7 +103,7 @@ func (a Artifact) Validate() error {
 	if a.SchemaVersion != SchemaVersion {
 		return errors.New("unsupported result schema version")
 	}
-	if !identifier.MatchString(a.ProjectID) {
+	if !ValidProjectID(a.ProjectID) {
 		return errors.New("invalid result project ID")
 	}
 	if a.State != Complete && a.State != Incomplete {
@@ -127,20 +127,8 @@ func (a Artifact) Validate() error {
 }
 
 func (r CheckResult) validate() error {
-	if !identifier.MatchString(r.Module) || !identifier.MatchString(r.CheckKey) {
-		return errors.New("invalid module or check key")
-	}
-	switch r.Operation {
-	case knowledge.DirClientToServer, knowledge.DirServerToClient:
-		if !event.MatchString(r.Resource) {
-			return errors.New("invalid Socket.IO event")
-		}
-	default:
-		if !operation.MatchString(r.Operation) || len(r.Resource) > 1024 ||
-			!route.MatchString(r.Resource) || strings.Contains(r.Resource, "//") ||
-			strings.Contains(r.Resource+"/", "/../") || strings.Contains(r.Resource+"/", "/./") {
-			return errors.New("invalid HTTP method or route template")
-		}
+	if err := ValidateKey(r.Key()); err != nil {
+		return err
 	}
 	if len(r.Test.File) > 256 || !testPath.MatchString(r.Test.File) ||
 		path.IsAbs(r.Test.File) || path.Clean(r.Test.File) != r.Test.File ||
@@ -154,6 +142,31 @@ func (r CheckResult) validate() error {
 	default:
 		return errors.New("invalid check outcome")
 	}
+}
+
+// ValidProjectID reports whether the ID fits the shared import contract.
+func ValidProjectID(id string) bool {
+	return identifier.MatchString(id)
+}
+
+// ValidateKey checks the identity shared by a result and its catalog entry.
+func ValidateKey(key knowledge.FindingKey) error {
+	if !identifier.MatchString(key.Module) || !identifier.MatchString(key.CheckKey) {
+		return errors.New("invalid module or check key")
+	}
+	switch key.Operation {
+	case knowledge.DirClientToServer, knowledge.DirServerToClient:
+		if !event.MatchString(key.Resource) {
+			return errors.New("invalid Socket.IO event")
+		}
+	default:
+		if !operation.MatchString(key.Operation) || len(key.Resource) > 1024 ||
+			!route.MatchString(key.Resource) || strings.Contains(key.Resource, "//") ||
+			strings.Contains(key.Resource+"/", "/../") || strings.Contains(key.Resource+"/", "/./") {
+			return errors.New("invalid HTTP method or route template")
+		}
+	}
+	return nil
 }
 
 func validTestName(name string) bool {

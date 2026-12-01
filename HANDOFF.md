@@ -21,7 +21,7 @@ Last updated 2026-12-01. Update this file at the end of each step.
   `scope`, `os/exec` outside `stand`, and unlisted third-party imports).
 - CLI today: `version`, `scope check`, `config validate`,
   `stand check|smoke|down`, `recon` (writes `knowledge.json` to the run dir,
-  stand torn down after the run).
+  stand torn down after the run), and `report import`.
 
 ## What step 4 builds on
 
@@ -33,8 +33,8 @@ Last updated 2026-12-01. Update this file at the end of each step.
   via psql), anonymous; each with its own `scope.Client` and cookie jar.
 - `profiles/vesper.yaml`: registration is throttled to 3/min/IP, so keep at
   most three registered actors.
-- Not built yet: the `Module` interface, `internal/modules/`, `playbooks/`,
-  `internal/planner`, `internal/report`.
+- `internal/modules` and `internal/report` process imported defensive results.
+  Playbooks and the planner are future work.
 
 ## Next: step 4 - `auth` / `authz` / `ws` modules
 
@@ -58,9 +58,14 @@ Do this in order:
    synthetic projects with different policies for the same finding key.
    Verified with `go test -count=1 ./...`, `golangci-lint run`, and
    `go build ./...`.
-7. Next: connect the real Vesper exporter and catalog and agree on the CLI
-   import entry point. Repeat-run confirmation and baseline diff belong to
-   step 5.
+7. The Vesper Jest reporter exports three existing defensive checks across
+   `auth`, `authz`, and `ws`. See Vesper's
+   `docs/design/2026-12-01-specter-results-design.md` for the exporter command.
+   Import its output with `specter report import <results.json> catalogs/vesper.yaml`.
+   Verified against three Vesper E2E suites (21 tests) on a disposable
+   local database. The imported report was complete with three passes.
+   The database containers and volumes were removed after the run.
+8. Next: repeat-run confirmation and baseline diff in step 5.
 
 ### Internal result contract v1
 
@@ -77,6 +82,11 @@ Do this in order:
   `error`, and `skipped`. Reserve `violation` for an explicit security
   assertion. Test setup, including intentional grants, stays outside
   the result inventory.
+- Catalog: one YAML document up to 1 MiB with `schema_version: 1`,
+  `project_id`, and a `checks` array. Each check has `module`, `check_key`,
+  `operation`, `resource`, `severity`, `impact`, and `fix`.
+  The import command requires matching project IDs and exactly one catalog
+  entry for each imported key. It writes the report as JSON to stdout.
 - The report carries the project ID, run state, findings, error diagnostics,
   and `coverage` (finding ID to outcome, including passes and skips).
   Compare reports only within the same project ID. A complete run with

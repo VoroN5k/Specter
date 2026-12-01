@@ -37,6 +37,8 @@ const usage = `usage:
   specter stand down  [-c file]          destroy a leftover stand and its volumes
   specter recon [-c file]                start the stand, map the surface, create actors,
                                          write knowledge.json, destroy the stand
+  specter report import <results.json> <catalog.yaml>
+                                         classify local results and write JSON to stdout
 `
 
 // newRunner builds the docker runner; tests replace it with a fake.
@@ -83,6 +85,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return runStand(ctx, args[1:], stdout, stderr)
 	case "recon":
 		return runRecon(ctx, args[1:], stdout, stderr)
+	case "report":
+		return runReport(args[1:], stdout, stderr)
 	default:
 		say(stderr, usage)
 		return 2

@@ -73,7 +73,7 @@ func (r *Registry) Classify(artifact results.Artifact) ([]knowledge.Finding, err
 			if !ok {
 				return nil, fmt.Errorf("module %q returned a finding without a distinct violation", name)
 			}
-			if !finding.Severity.Valid() || strings.TrimSpace(finding.Impact) == "" || strings.TrimSpace(finding.Fix) == "" {
+			if !(Policy{Severity: finding.Severity, Impact: finding.Impact, Fix: finding.Fix}).valid() {
 				return nil, fmt.Errorf("module %q returned an incomplete finding", name)
 			}
 			delete(violations, finding.Key)
@@ -92,6 +92,10 @@ type Policy struct {
 	Severity knowledge.Severity
 	Impact   string
 	Fix      string
+}
+
+func (p Policy) valid() bool {
+	return p.Severity.Valid() && strings.TrimSpace(p.Impact) != "" && strings.TrimSpace(p.Fix) != ""
 }
 
 type catalogModule struct {

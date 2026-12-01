@@ -1,0 +1,24 @@
+schema_version: 1
+project_id: vesper
+checks:
+  - module: auth
+    check_key: verified-email-required
+    operation: POST
+    resource: /api/auth/login
+    severity: medium
+    impact: Accounts can sign in without proving control of the registered email address.
+    fix: Require email verification before issuing a session.
+  - module: authz
+    check_key: file-conversation-membership
+    operation: GET
+    resource: /api/files/signed
+    severity: high
+    impact: A user outside a conversation can receive a signed URL for its attachment.
+    fix: Verify ownership or conversation membership before signing attachment URLs.
+  - module: ws
+    check_key: room-membership
+    operation: client_to_server
+    resource: joinConversation
+    severity: high
+    impact: A socket outside a conversation can receive its private room events.
+    fix: Check conversation membership before admitting a socket to the room.
