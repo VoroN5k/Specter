@@ -36,9 +36,9 @@ Last updated 2026-12-01. Update this file at the end of each step.
 - `internal/modules` and `internal/report` process imported defensive results.
   Playbooks and the planner are future work.
 
-## Next: step 4 - `auth` / `authz` / `ws` modules
+## Step 4 - `auth` / `authz` / `ws` modules
 
-Do this in order:
+Completed work:
 
 1. Done: checked history, status, tests, lint, and build.
 2. Done: ran full `specter recon -c targets/vesper.yaml` on the disposable
@@ -65,7 +65,10 @@ Do this in order:
    Verified against three Vesper E2E suites (21 tests) on a disposable
    local database. The imported report was complete with three passes.
    The database containers and volumes were removed after the run.
-8. Next: repeat-run confirmation and baseline diff in step 5.
+8. Vesper's exporter and its supporting files are local. Vesper ignores
+   the standalone Specter files, while its existing test and ESLint files
+   continue to be tracked. Specter can develop step 5 using synthetic
+   artifacts and the existing imported reports.
 
 ### Internal result contract v1
 
@@ -97,7 +100,40 @@ Do this in order:
   length-prefixed module, check key, operation, and resource, with the
   existing version byte. Test renames and project IDs do not affect it.
 
-## Backlog to raise while planning step 4
+## Next: step 5 - reporting, confirmation, and diff
+
+Draft for owner approval. Implement the offline baseline diff first, then
+repeat-run confirmation and Markdown output.
+
+### Baseline diff
+
+- Read two local reports via the documented `specter diff old.json new.json`
+  command. Accept existing v1 reports and require matching project IDs.
+  Validate IDs against finding keys, reject duplicate findings and conflicting
+  coverage, and order all results by ID.
+- Treat a current violation as `regressed` when a complete baseline recorded
+  an explicit pass for its ID. A current violation absent from the baseline
+  findings is otherwise `new`. A finding present in both is still open.
+- Treat a baseline finding as `fixed` only when a complete current run
+  recorded an explicit pass for that ID. A skipped, errored, missing, or
+  incomplete result leaves the previous finding unverified.
+- Test the command with synthetic reports for each transition, mismatched
+  projects, malformed or contradictory input, and v1 compatibility.
+
+### Confirmation and Markdown
+
+- A first violation remains `suspected`. Promote it to `confirmed` only after
+  two complete runs from separate clean fixtures record the same project ID,
+  finding ID, and violation. Confirmation requires producer-supplied run
+  identity and clean-run provenance. Existing v1 reports support baseline
+  diff and lack the provenance needed for confirmation.
+- Agree on the provenance contract before adding it. Test replay of the same
+  artifact, missing provenance, a different project, a partial repeat, and a
+  passing repeat.
+- Generate Markdown from the validated JSON report. Test stable ordering
+  and escape source fields before rendering them as document text.
+
+## Recon backlog
 
 Recon misses 4 Vesper Socket.IO handlers (agreed as a known gap, not a
 blocker):
@@ -110,6 +146,25 @@ blocker):
   `@SubscribeMessage` handlers with no client caller. A bundle scan cannot
   see them; the `ws` module needs another source, e.g. a profile list of
   known server events.
+
+## Resilience testing backlog
+
+Schedule this after step 5 so Specter can compare results across runs.
+Vesper is the first producer. Reuse the project catalog and defensive
+result format for other projects.
+
+1. Import the existing Vesper throttling test results. Cover the expected
+   `429` response and recovery after the rate-limit window. Any requests
+   issued by Specter use its existing loopback, audit, rate, request budget,
+   and duration controls.
+2. Record recovery checks from disposable test fixtures. Verify the
+   expected timeout or error when a stub dependency is unavailable, then
+   verify that health and a normal request recover after it becomes available.
+3. Keep routine capacity benchmarks in a separate disposable test
+   environment. Consider a read-only import of aggregate latency, error
+   rate, and recovery time into Specter once the baseline workflow is in
+   place. Treat capacity metrics as observations and use explicit project
+   assertions for findings.
 
 ## Small things noticed
 
