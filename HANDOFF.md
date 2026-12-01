@@ -4,10 +4,17 @@ Last updated 2026-12-01. Update this file at the end of each step.
 
 ## State
 
-- Steps 1-3 of the build order (see `AGENTS.md`) are done and pushed to
-  `main`, head `5100248`. CI green (Go 1.26.x + stable, lint).
-- Baseline re-checked 2026-12-01 on the owner's machine: `go test ./...` all
-  packages `ok`, `golangci-lint run` -> `0 issues`.
+- Steps 1-3 of the build order (see `AGENTS.md`) are done at `5100248` on
+  `origin/main` as tracked locally. CI green (Go 1.26.x + stable, lint) per
+  the previous handoff. The local head before this update was the docs-only
+  commit `fc5c584`.
+- Baseline re-checked 2026-12-01: `go test ./...` passed in all 10 packages,
+  `golangci-lint run` reported `0 issues`, and the CLI built successfully.
+- Full Vesper recon passed after the psql stdin change. The stand became
+  healthy in 43 seconds. Recon recorded 5 pages, 63 endpoints, 50 socket
+  events, and 4 actors in `reports/20261201-191349/knowledge.json`. The
+  `bystander` grant was marked `intentional_test_setup: true`. The stand
+  was torn down, and no project containers or volumes remained.
 - Packages that exist beyond the layout in `AGENTS.md`: `internal/actors`,
   `internal/config`, `internal/profile`, `internal/archtest` (source-level
   fence: bans dialers/resolvers/default HTTP clients, `syscall` outside
@@ -33,11 +40,9 @@ Last updated 2026-12-01. Update this file at the end of each step.
 
 Do this in order:
 
-1. Verify nothing changed: `git log --oneline -3`, `git status`, tests, lint.
-2. Run a full `specter recon -c targets/vesper.yaml` against the real Vesper
-   stand once. It has not been run since the psql stdin change (only the
-   throwaway-Postgres docker test covers `compose exec -T` + stdin). Report
-   the result before designing on top of it.
+1. Done: checked history, status, tests, lint, and build.
+2. Done: ran full `specter recon -c targets/vesper.yaml` on the disposable
+   Vesper stand and verified teardown.
 3. **Design first, no code yet.** Propose and get approval for:
    - the `Module` interface shape and registration;
    - how modules record findings in knowledge (fields per `AGENTS.md`
