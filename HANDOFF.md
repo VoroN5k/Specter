@@ -43,13 +43,15 @@ Do this in order:
 1. Done: checked history, status, tests, lint, and build.
 2. Done: ran full `specter recon -c targets/vesper.yaml` on the disposable
    Vesper stand and verified teardown.
-3. **Design first, no code yet.** Propose and get approval for:
-   - the `Module` interface shape and registration;
-   - how modules record findings in knowledge (fields per `AGENTS.md`
-     "Findings format");
-   - the finding `id` stable-hash scheme (inputs, so the same issue keeps
-     its id across runs for `specter diff`).
-4. Then a short plan, then TDD against a fake loopback server.
+3. Agreed direction: Vesper's defensive tests verify its security rules.
+   Specter consumes test results for classification, reporting, and diffing.
+4. First internal slice: `knowledge.Store` records findings by module, check
+   key, operation, and resource. It provides ID-sorted snapshots. The
+   draft SHA-256 ID ignores the source test name, and recon JSON retains
+   its existing shape. Tests, lint, and build passed.
+5. Next design decision: approve the test-result input contract, `Module`
+   interface and registration, and the published finding schema and ID.
+   Use synthetic test results to develop the adapter and module processing.
 
 ## Backlog to raise while planning step 4
 

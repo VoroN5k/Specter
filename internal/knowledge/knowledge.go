@@ -104,9 +104,10 @@ func (a Actor) MarshalJSON() ([]byte, error) {
 
 // Snapshot is a point-in-time copy of the store.
 type Snapshot struct {
-	Surface Surface  `json:"surface"`
-	Actors  []Actor  `json:"actors"`
-	Notes   []string `json:"notes"`
+	Surface  Surface   `json:"surface"`
+	Actors   []Actor   `json:"actors"`
+	Notes    []string  `json:"notes"`
+	Findings []Finding `json:"-"`
 }
 
 // Store holds the knowledge of one run.
@@ -116,6 +117,7 @@ type Store struct {
 	endpoints map[string]*Endpoint
 	events    map[string]*WSEvent
 	actors    map[string]Actor
+	findings  map[FindingKey]Finding
 	notes     []string
 }
 
@@ -126,6 +128,7 @@ func New() *Store {
 		endpoints: map[string]*Endpoint{},
 		events:    map[string]*WSEvent{},
 		actors:    map[string]Actor{},
+		findings:  map[FindingKey]Finding{},
 	}
 }
 
@@ -243,6 +246,10 @@ func (s *Store) Snapshot() Snapshot {
 		out.Actors = append(out.Actors, a.clone())
 	}
 	sort.Slice(out.Actors, func(i, j int) bool { return out.Actors[i].Name < out.Actors[j].Name })
+	for _, finding := range s.findings {
+		out.Findings = append(out.Findings, finding)
+	}
+	sort.Slice(out.Findings, func(i, j int) bool { return out.Findings[i].ID() < out.Findings[j].ID() })
 	out.Notes = append([]string(nil), s.notes...)
 	return out
 }
