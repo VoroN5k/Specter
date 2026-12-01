@@ -113,7 +113,7 @@ new, fixed and regressed findings.
 
 ## Development
 
-- Go 1.22+, standard library first; keep dependencies few
+- Go 1.26+, standard library first; keep dependencies few
 - `go test ./...` and `golangci-lint run` must pass before every commit
 - Modules are small and unit-testable; test against a fake target server on
   loopback, never a real remote

@@ -19,6 +19,10 @@ const modulePath = "github.com/VoroN5k/specter"
 // and added here deliberately.
 var thirdPartyAllowlist = map[string]bool{
 	"gopkg.in/yaml.v3": true, // config parsing; no network code
+	// HTML tokenizer/parser only. Exact paths: the rest of x/net (proxy,
+	// websocket, http2, html/charset, ...) stays forbidden.
+	"golang.org/x/net/html":      true,
+	"golang.org/x/net/html/atom": true,
 }
 
 // importRule describes where a sensitive standard-library import is allowed.

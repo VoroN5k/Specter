@@ -143,6 +143,27 @@ func TestParseRejects(t *testing.T) {
 	}
 }
 
+func TestParseProfilePath(t *testing.T) {
+	base := fixture(t)
+	if err := os.WriteFile(filepath.Join(base, "demo.yaml"), []byte("name: demo\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Parse([]byte(validYAML+"profile: demo.yaml\n"), base)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if cfg.Profile != filepath.Join(base, "demo.yaml") {
+		t.Errorf("Profile = %q", cfg.Profile)
+	}
+	if _, err := Parse([]byte(validYAML+"profile: missing.yaml\n"), base); err == nil {
+		t.Error("missing profile file accepted")
+	}
+	cfg, err = Parse([]byte(validYAML), base)
+	if err != nil || cfg.Profile != "" {
+		t.Errorf("profile should be optional: %q, %v", cfg.Profile, err)
+	}
+}
+
 func TestLoadResolvesRelativeToFile(t *testing.T) {
 	base := fixture(t)
 	path := filepath.Join(base, "target.yaml")

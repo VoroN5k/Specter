@@ -20,6 +20,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/VoroN5k/specter/internal/config"
+	"github.com/VoroN5k/specter/internal/profile"
 	"github.com/VoroN5k/specter/internal/scope"
 )
 
@@ -303,6 +304,27 @@ func (s *Stand) Down(ctx context.Context) error {
 	_, err := s.runner.Docker(ctx, s.dir, s.compose("down", "--volumes", "--remove-orphans", "--timeout", "10")...)
 	if err != nil {
 		return fmt.Errorf("stand: down: %w", err)
+	}
+	return nil
+}
+
+// Promote grants a role inside the running stand's database with one psql
+// statement. The statement comes from the profile; the only substituted
+// value (the actor's email) is checked by RenderSQL first, and psql runs
+// without a shell, so neither SQL nor argv can be injected.
+func (s *Stand) Promote(ctx context.Context, p profile.Promotion, v profile.Values) error {
+	sql, err := p.RenderSQL(v)
+	if err != nil {
+		return err
+	}
+	out, err := s.runner.Docker(ctx, s.dir, s.compose(
+		"exec", "-T", p.Service, "psql", "-X", "-v", "ON_ERROR_STOP=1",
+		"-U", p.User, "-d", p.Database, "-c", sql)...)
+	if err != nil {
+		return fmt.Errorf("stand: promote: %w", err)
+	}
+	if got := strings.TrimSpace(string(out)); got != p.ExpectOutput {
+		return fmt.Errorf("stand: promote: psql said %q, want %q", got, p.ExpectOutput)
 	}
 	return nil
 }

@@ -1,0 +1,46 @@
+# Vesper project profile: test actors and how to create them on the stand.
+# Request paths are relative to targets.api (the client's /api proxy).
+name: vesper
+email_domain: specter.localhost
+
+# Registration is throttled to 3 per minute per IP (auth.controller.ts),
+# so keep at most three registered actors.
+actors:
+  - name: attacker
+  - name: victim
+  - name: bystander          # group admin in later playbooks, and global admin:
+    promote: global_admin    # GET/PATCH /reports and reports/* signed URLs
+
+auth:
+  register:
+    method: POST
+    path: /auth/register
+    json:
+      email: "{email}"
+      password: "{password}"
+      confirmPassword: "{password}"
+      nickname: "{nickname}"
+      tosAccepted: true
+    expect_status: [200, 201]
+  verify_email:
+    mailbox: http://localhost:18025              # Mailpit on the stand
+    link_contains: /api/auth/verify-email?token=
+    success_url_contains: verified=true          # redirect target on success
+  login:
+    method: POST
+    path: /auth/login
+    json:
+      email: "{email}"
+      password: "{password}"
+    expect_status: [200, 201]
+    token_field: accessToken
+    user_id: jwt_sub
+
+promotions:
+  # User.role is only assignable in the database (no API, no seed).
+  global_admin:
+    service: db
+    user: vesper
+    database: vesper_specter
+    sql: UPDATE "User" SET role = 'ADMIN' WHERE email = '{email}'
+    expect_output: UPDATE 1

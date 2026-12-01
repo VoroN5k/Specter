@@ -97,6 +97,25 @@ func contains(xs []string, s string) bool {
 	return false
 }
 
+func TestReconFailsFastOnBadProfile(t *testing.T) {
+	fake := &cliFakeRunner{}
+	orig := newRunner
+	newRunner = func(io.Writer) stand.Runner { return fake }
+	t.Cleanup(func() { newRunner = orig })
+
+	path := writeTarget(t, "profile: bad-profile.yaml\n")
+	if err := os.WriteFile(filepath.Join(filepath.Dir(path), "bad-profile.yaml"), []byte("name: demo\nremote: true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	if code := run(context.Background(), []string{"recon", "-c", path}, &out, &errOut); code != 1 {
+		t.Fatalf("code %d: %s%s", code, out.String(), errOut.String())
+	}
+	if len(fake.calls) != 0 {
+		t.Fatalf("docker ran although the profile is invalid: %q", fake.calls)
+	}
+}
+
 func TestStandCheckRunsPreflightOnly(t *testing.T) {
 	fake := &cliFakeRunner{}
 	orig := newRunner

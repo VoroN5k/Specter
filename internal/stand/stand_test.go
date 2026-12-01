@@ -16,6 +16,7 @@ import (
 
 	"github.com/VoroN5k/specter/internal/audit"
 	"github.com/VoroN5k/specter/internal/config"
+	"github.com/VoroN5k/specter/internal/profile"
 	"github.com/VoroN5k/specter/internal/scope"
 )
 
@@ -421,6 +422,48 @@ func TestSessionTearsDownAfterCancel(t *testing.T) {
 	verbs := f.runner.verbs()
 	if verbs[len(verbs)-1] != "down" {
 		t.Fatalf("last verb = %q, want down", verbs[len(verbs)-1])
+	}
+}
+
+var adminPromotion = profile.Promotion{
+	Service: "db", User: "vesper", Database: "vesper_specter",
+	SQL:          `UPDATE "User" SET role = 'ADMIN' WHERE email = '{email}'`,
+	ExpectOutput: "UPDATE 1",
+}
+
+func TestPromoteRunsFixedPsqlCommand(t *testing.T) {
+	f := newFixture(t, goodRawCompose, goodConfigJSON())
+	f.runner.outputs["exec"] = []byte("UPDATE 1\n")
+	email := "bystander-ab12cd34@specter.localhost"
+	if err := f.stand.Promote(context.Background(), adminPromotion, profile.Values{Email: email}); err != nil {
+		t.Fatalf("Promote: %v", err)
+	}
+	file := filepath.Join(f.dir, "docker-compose.specter.yml")
+	want := []string{"compose", "--project-name", "specter-vesper", "--project-directory", f.dir, "-f", file,
+		"exec", "-T", "db", "psql", "-X", "-v", "ON_ERROR_STOP=1", "-U", "vesper", "-d", "vesper_specter",
+		"-c", `UPDATE "User" SET role = 'ADMIN' WHERE email = '` + email + `'`}
+	if len(f.runner.calls) != 1 || !reflect.DeepEqual(f.runner.calls[0], want) {
+		t.Fatalf("calls:\n got %q\nwant %q", f.runner.calls, want)
+	}
+}
+
+func TestPromoteChecksOutput(t *testing.T) {
+	f := newFixture(t, goodRawCompose, goodConfigJSON())
+	f.runner.outputs["exec"] = []byte("UPDATE 0\n")
+	err := f.stand.Promote(context.Background(), adminPromotion, profile.Values{Email: "nobody@specter.localhost"})
+	if err == nil || !strings.Contains(err.Error(), "UPDATE 0") {
+		t.Fatalf("err = %v, want output mismatch", err)
+	}
+}
+
+func TestPromoteRefusesUnsafeValues(t *testing.T) {
+	f := newFixture(t, goodRawCompose, goodConfigJSON())
+	err := f.stand.Promote(context.Background(), adminPromotion, profile.Values{Email: "x'; DROP TABLE \"User\"; --"})
+	if err == nil {
+		t.Fatal("Promote accepted an unsafe value")
+	}
+	if len(f.runner.calls) != 0 {
+		t.Fatalf("docker ran despite unsafe value: %q", f.runner.calls)
 	}
 }
 

@@ -39,6 +39,7 @@ type Target struct {
 	Targets    Endpoints
 	Limits     scope.Limits
 	ReportsDir string
+	Profile    string // absolute path of the project profile, or empty
 }
 
 // Stand describes the disposable docker-compose stand.
@@ -86,6 +87,7 @@ type raw struct {
 		MaxDuration   *time.Duration `yaml:"max_duration"`
 	} `yaml:"limits"`
 	ReportsDir string `yaml:"reports_dir"`
+	Profile    string `yaml:"profile"`
 }
 
 // Load reads and validates the file at path. Relative paths inside it are
@@ -150,6 +152,12 @@ func Parse(data []byte, baseDir string) (*Target, error) {
 		reports = "reports"
 	}
 	t.ReportsDir = resolve(baseDir, reports)
+	if r.Profile != "" {
+		t.Profile = resolve(baseDir, r.Profile)
+		if fi, err := os.Stat(t.Profile); err != nil || !fi.Mode().IsRegular() {
+			return nil, fmt.Errorf("config: profile %q not found", t.Profile)
+		}
+	}
 	return t, nil
 }
 

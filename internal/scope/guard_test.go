@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/netip"
 	"strings"
@@ -295,6 +296,92 @@ func TestNewValidatesLimitsAndAuditor(t *testing.T) {
 		if _, err := New(l, &memAuditor{}); err == nil {
 			t.Errorf("case %d: New(%+v) succeeded, want error", i, l)
 		}
+	}
+}
+
+func cookieServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/set" {
+			http.SetCookie(w, &http.Cookie{Name: "refreshToken", Value: "rt-" + r.URL.Query().Get("v"), Path: "/"})
+			return
+		}
+		if c, err := r.Cookie("refreshToken"); err == nil {
+			_, _ = io.WriteString(w, c.Value)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestWithJarIsolatesCookies(t *testing.T) {
+	srv := cookieServer(t)
+	base, _ := newTestClient(t)
+	jarA, _ := cookiejar.New(nil)
+	jarB, _ := cookiejar.New(nil)
+	a, b := base.WithJar(jarA), base.WithJar(jarB)
+
+	if _, err := get(t, a, srv.URL+"/set?v=alice"); err != nil {
+		t.Fatal(err)
+	}
+	body := func(c *Client) string {
+		resp, err := get(t, c, srv.URL+"/echo")
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, _ := io.ReadAll(resp.Body)
+		return string(s)
+	}
+	if got := body(a); got != "rt-alice" {
+		t.Errorf("actor A cookie = %q", got)
+	}
+	if got := body(b); got != "" {
+		t.Errorf("actor B sees A's cookie: %q", got)
+	}
+	if got := body(base); got != "" {
+		t.Errorf("base client sees A's cookie: %q", got)
+	}
+}
+
+func TestWithJarSharesBudgetAndAudit(t *testing.T) {
+	srv := okServer(t)
+	l := testLimits()
+	l.MaxRequests = 2
+	aud := &memAuditor{}
+	base, err := New(l, aud)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jar, _ := cookiejar.New(nil)
+	a := base.WithJar(jar)
+	b := base.WithJar(nil)
+	if _, err := get(t, a, srv.URL); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := get(t, b, srv.URL); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := get(t, base, srv.URL); !errors.Is(err, ErrBudgetExceeded) {
+		t.Fatalf("3rd request across clients: err = %v, want ErrBudgetExceeded", err)
+	}
+	seen := map[uint64]bool{}
+	for _, e := range aud.all() {
+		if e.Phase == audit.PhaseRequest {
+			if seen[e.Seq] {
+				t.Fatalf("duplicate audit seq %d across clients", e.Seq)
+			}
+			seen[e.Seq] = true
+		}
+	}
+}
+
+func TestWithJarKeepsRedirectCheck(t *testing.T) {
+	srv := httptest.NewServer(http.RedirectHandler("http://example.com/", http.StatusFound))
+	t.Cleanup(srv.Close)
+	base, _ := newTestClient(t)
+	jar, _ := cookiejar.New(nil)
+	if _, err := get(t, base.WithJar(jar), srv.URL); !errors.Is(err, ErrOutOfScope) {
+		t.Fatalf("err = %v, want ErrOutOfScope", err)
 	}
 }
 

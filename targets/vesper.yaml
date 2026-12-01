@@ -15,7 +15,7 @@ stand:
 targets:
   api: http://localhost:13000/api   # through the client proxy, like real users
   web: http://localhost:13000
-  ws: http://localhost:14000        # Socket.io, path /rt
+  ws: http://localhost:14000/rt     # Socket.io (Engine.IO path /rt)
 
 limits:
   rate_per_second: 5
@@ -24,3 +24,4 @@ limits:
   max_duration: 30m
 
 reports_dir: ../reports
+profile: ../profiles/vesper.yaml

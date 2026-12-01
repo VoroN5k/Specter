@@ -182,21 +182,28 @@ func (b *bucket) reserve(now time.Time) time.Duration {
 	return time.Duration(math.Round(-b.tokens / b.rate * float64(time.Second)))
 }
 
-// Client is the only HTTP client in Specter. Every request (including each
-// redirect hop) is scope-checked, rate-limited, counted against the budget
-// and audited before it is sent.
-type Client struct {
-	hc      *http.Client
-	dialer  *dialer
-	auditor Auditor
-	limits  Limits
-	bucket  *bucket
-	start   time.Time
-	now     func() time.Time
+// guard is the state shared by a Client and every client derived from it
+// with WithJar: one dialer, one rate limiter, one budget, one audit stream.
+type guard struct {
+	dialer    *dialer
+	auditor   Auditor
+	limits    Limits
+	bucket    *bucket
+	start     time.Time
+	now       func() time.Time
+	transport http.RoundTripper
 
 	mu   sync.Mutex
 	used int
 	seq  atomic.Uint64
+}
+
+// Client is the only HTTP client in Specter. Every request (including each
+// redirect hop) is scope-checked, rate-limited, counted against the budget
+// and audited before it is sent.
+type Client struct {
+	*guard
+	hc *http.Client
 }
 
 // New returns a Client with the given limits. The auditor is mandatory.
@@ -208,7 +215,7 @@ func New(l Limits, a Auditor) (*Client, error) {
 		return nil, errors.New("scope: auditor is required")
 	}
 	now := time.Now()
-	c := &Client{
+	g := &guard{
 		dialer:  newDialer(),
 		auditor: a,
 		limits:  l,
@@ -218,19 +225,31 @@ func New(l Limits, a Auditor) (*Client, error) {
 	}
 	base := &http.Transport{
 		Proxy:                 nil, // proxy environment variables are ignored
-		DialContext:           c.dialer.DialContext,
+		DialContext:           g.dialer.DialContext,
 		ForceAttemptHTTP2:     true,
 		MaxIdleConns:          16,
 		IdleConnTimeout:       30 * time.Second,
 		TLSHandshakeTimeout:   10 * time.Second,
 		ResponseHeaderTimeout: requestTimeout,
 	}
-	c.hc = &http.Client{
-		Transport:     &guardedTransport{c: c, base: base},
-		CheckRedirect: c.checkRedirect,
+	g.transport = &guardedTransport{c: g, base: base}
+	return g.client(nil), nil
+}
+
+func (g *guard) client(jar http.CookieJar) *Client {
+	return &Client{guard: g, hc: &http.Client{
+		Transport:     g.transport,
+		CheckRedirect: g.checkRedirect,
 		Timeout:       requestTimeout,
-	}
-	return c, nil
+		Jar:           jar,
+	}}
+}
+
+// WithJar returns a client with its own cookie jar (nil for none) that
+// shares this client's scope, limits, budget and audit log. Use one per
+// test actor.
+func (c *Client) WithJar(jar http.CookieJar) *Client {
+	return c.client(jar)
 }
 
 // Do sends req through the guard.
@@ -244,7 +263,7 @@ func (c *Client) Do(req *http.Request) (*http.Response, error) {
 // CloseIdleConnections closes idle keep-alive connections.
 func (c *Client) CloseIdleConnections() { c.hc.CloseIdleConnections() }
 
-func (c *Client) checkRedirect(req *http.Request, via []*http.Request) error {
+func (c *guard) checkRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= maxRedirects {
 		return fmt.Errorf("scope: stopped after %d redirects", maxRedirects)
 	}
@@ -255,7 +274,7 @@ func (c *Client) checkRedirect(req *http.Request, via []*http.Request) error {
 }
 
 // admit enforces run duration and request budget.
-func (c *Client) admit() error {
+func (c *guard) admit() error {
 	if c.now().Sub(c.start) > c.limits.MaxDuration {
 		return ErrDurationExceeded
 	}
@@ -268,7 +287,7 @@ func (c *Client) admit() error {
 	return nil
 }
 
-func (c *Client) entry(req *http.Request, phase string, seq uint64) audit.Entry {
+func (c *guard) entry(req *http.Request, phase string, seq uint64) audit.Entry {
 	return audit.Entry{
 		Time:   c.now().UTC(),
 		Seq:    seq,
@@ -281,7 +300,7 @@ func (c *Client) entry(req *http.Request, phase string, seq uint64) audit.Entry 
 
 // block audits a refused request and returns cause (joined with an audit
 // failure, if any).
-func (c *Client) block(req *http.Request, cause error) error {
+func (c *guard) block(req *http.Request, cause error) error {
 	e := c.entry(req, audit.PhaseBlocked, c.seq.Add(1))
 	e.Error = cause.Error()
 	if err := c.auditor.Record(e); err != nil {
@@ -291,7 +310,7 @@ func (c *Client) block(req *http.Request, cause error) error {
 }
 
 type guardedTransport struct {
-	c    *Client
+	c    *guard
 	base http.RoundTripper
 }
 
