@@ -20,12 +20,38 @@ type FindingKey struct {
 type Finding struct {
 	Key      FindingKey
 	TestName string
+	TestFile string
+	Severity Severity
+	Impact   string
+	Fix      string
 }
 
-// ID returns the finding's internal identity. Length prefixes preserve field
-// boundaries regardless of what characters appear in a route or event name.
+type Severity string
+
+const (
+	SeverityCritical Severity = "critical"
+	SeverityHigh     Severity = "high"
+	SeverityMedium   Severity = "medium"
+	SeverityLow      Severity = "low"
+	SeverityInfo     Severity = "info"
+)
+
+func (s Severity) Valid() bool {
+	switch s {
+	case SeverityCritical, SeverityHigh, SeverityMedium, SeverityLow, SeverityInfo:
+		return true
+	default:
+		return false
+	}
+}
+
 func (f Finding) ID() string {
-	key := f.Key
+	return f.Key.ID()
+}
+
+// ID returns the stable identity of the check. Length prefixes preserve field
+// boundaries regardless of what characters appear in a route or event name.
+func (key FindingKey) ID() string {
 	input := []byte{1}
 	for _, field := range [...]string{key.Module, key.CheckKey, key.Operation, key.Resource} {
 		input = binary.AppendUvarint(input, uint64(len(field)))

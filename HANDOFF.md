@@ -49,9 +49,42 @@ Do this in order:
    key, operation, and resource. It provides ID-sorted snapshots. The
    draft SHA-256 ID ignores the source test name, and recon JSON retains
    its existing shape. Tests, lint, and build passed.
-5. Next design decision: approve the test-result input contract, `Module`
-   interface and registration, and the published finding schema and ID.
-   Use synthetic test results to develop the adapter and module processing.
+5. Approved direction: use a versioned result artifact and a project-specific
+   check catalog. Vesper is the first producer. The Specter core is shared
+   across project IDs and does not depend on Jest.
+6. Internal processing slice: `results.Decode` reads an artifact,
+   `modules.NewRegistry` binds classifiers to its project, and `report.Build`
+   classifies results and produces a JSON-ready report. Tests exercise two
+   synthetic projects with different policies for the same finding key.
+   Verified with `go test -count=1 ./...`, `golangci-lint run`, and
+   `go build ./...`.
+7. Next: connect the real Vesper exporter and catalog and agree on the CLI
+   import entry point. Repeat-run confirmation and baseline diff belong to
+   step 5.
+
+### Internal result contract v1
+
+- Envelope: `schema_version: 1`, `project_id`, `state` (`complete` or
+  `incomplete`), and a `results` array. Use a stable project ID that matches
+  the catalog. Keep input to one UTF-8 JSON document up to 4 MiB.
+- Result: `module`, `check_key`, `operation`, `resource`, `outcome`, and
+  `test` with repository-relative `file` and source test `name`. Use an
+  uppercase HTTP method with a route template (`{param}` for dynamic
+  segments), or a Socket.IO direction with an event name. Keep test
+  references static and omit credentials, raw logs, and runtime data.
+- Record one result per finding key. Outcomes are `pass`, `violation`,
+  `error`, and `skipped`. Reserve `violation` for an explicit security
+  assertion. Test setup, including intentional grants, stays outside
+  the result inventory.
+- The report carries the project ID, run state, findings, error diagnostics,
+  and `coverage` (finding ID to outcome, including passes and skips).
+  Compare reports only within the same project ID. A complete run with
+  an explicit pass for an ID can establish a fix. Absent IDs, errors,
+  and skipped checks leave prior findings unverified.
+- In an imported report, `repro` points to the defensive source test and
+  every finding starts as `suspected`. The ID is the same SHA-256 over
+  length-prefixed module, check key, operation, and resource, with the
+  existing version byte. Test renames and project IDs do not affect it.
 
 ## Backlog to raise while planning step 4
 
