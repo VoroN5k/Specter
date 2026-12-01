@@ -4,9 +4,11 @@ Last updated 2026-12-01. Update this file at the end of each step.
 
 ## State
 
-- Local `main` contains baseline diff (`f781830`) and repeat-run
-  confirmation (`1f407c8`). Markdown report output is implemented in
-  the working tree, completing step 5.
+- Local `main` contains baseline diff (`f781830`), repeat-run confirmation
+  (`1f407c8`), and Markdown output (`7037418`), completing step 5.
+- The Vesper exporter and Specter catalog now include the existing
+  registration rate-limit test. The next resilience check is recovery
+  after the rate-limit window.
 - The confirmation step passed `go test -count=1 ./...` (including scope
   and architecture tests), `golangci-lint run` (0 issues), and
   `go build ./...` on 2026-12-01. The saved Vesper v1 artifact still imports.
@@ -176,10 +178,21 @@ Schedule this after step 5 so Specter can compare results across runs.
 Vesper is the first producer. Reuse the project catalog and defensive
 result format for other projects.
 
-1. Import the existing Vesper throttling test results. Cover the expected
-   `429` response and recovery after the rate-limit window. Any requests
-   issued by Specter use its existing loopback, audit, rate, request budget,
-   and duration controls.
+1. Done: import Vesper's existing registration rate-limit test under
+   `registration-rate-limit`. A passing test observes the expected `429`.
+   An accepted over-limit registration is a violation, and other unexpected
+   responses are errors. The exporter still emits v1 and runs locally in
+   Vesper.
+   - Verified on 2026-12-01: five reporter tests and 21 E2E tests across
+     three suites passed. Vesper's typecheck, lint for the edited server
+     files, and build passed. The disposable Postgres fixture was removed.
+   - `reports/specter-vesper-429-c36d5eb500ac/` holds the local v1 artifact
+     and imported JSON and Markdown reports (four passes, zero findings).
+     A synthetic violation rendered as a medium, suspected finding.
+     Specter tests, lint (0 issues), and build passed.
+   - Remaining: verify recovery after the rate-limit window. Any requests
+     issued by Specter use its existing loopback, audit, rate, request
+     budget, and duration controls.
 2. Record recovery checks from disposable test fixtures. Verify the
    expected timeout or error when a stub dependency is unavailable, then
    verify that health and a normal request recover after it becomes available.

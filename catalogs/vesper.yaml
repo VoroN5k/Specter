@@ -8,6 +8,13 @@ checks:
     severity: medium
     impact: Accounts can sign in without proving control of the registered email address.
     fix: Require email verification before issuing a session.
+  - module: auth
+    check_key: registration-rate-limit
+    operation: POST
+    resource: /api/auth/register
+    severity: medium
+    impact: The service accepts registrations beyond its configured per-client limit.
+    fix: Enforce the registration rate limit before creating an account.
   - module: authz
     check_key: file-conversation-membership
     operation: GET
