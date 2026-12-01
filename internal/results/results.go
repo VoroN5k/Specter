@@ -13,11 +13,13 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/VoroN5k/specter/internal/jsoninput"
 	"github.com/VoroN5k/specter/internal/knowledge"
 )
 
 const (
-	SchemaVersion    = 1
+	SchemaVersionV1  = 1
+	SchemaVersionV2  = 2
 	maxArtifactBytes = 4 << 20
 )
 
@@ -63,6 +65,7 @@ type Artifact struct {
 	ProjectID     string        `json:"project_id"`
 	State         State         `json:"state"`
 	Results       []CheckResult `json:"results"`
+	Provenance
 }
 
 // Decode reads and validates a single, bounded JSON result artifact.
@@ -77,12 +80,21 @@ func Decode(input io.Reader) (Artifact, error) {
 	if !utf8.Valid(data) || !json.Valid(data) {
 		return Artifact{}, errors.New("result artifact must be a single UTF-8 JSON value")
 	}
+	tokens := json.NewDecoder(bytes.NewReader(data))
+	tokens.UseNumber()
+	members, err := jsoninput.UniqueMembers(tokens)
+	if err != nil {
+		return Artifact{}, fmt.Errorf("result artifact: %w", err)
+	}
 
 	var artifact Artifact
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&artifact); err != nil {
 		return Artifact{}, errors.New("result artifact does not match the result schema")
+	}
+	if artifact.SchemaVersion == SchemaVersionV1 && HasProvenanceMembers(members) {
+		return Artifact{}, errors.New("run provenance requires schema version 2")
 	}
 	if err := artifact.Validate(); err != nil {
 		return Artifact{}, err
@@ -100,8 +112,8 @@ var (
 
 // Validate checks the same invariants for decoded and in-memory artifacts.
 func (a Artifact) Validate() error {
-	if a.SchemaVersion != SchemaVersion {
-		return errors.New("unsupported result schema version")
+	if err := a.Provenance.Validate(a.SchemaVersion); err != nil {
+		return fmt.Errorf("result artifact: %w", err)
 	}
 	if !ValidProjectID(a.ProjectID) {
 		return errors.New("invalid result project ID")
@@ -116,6 +128,10 @@ func (a Artifact) Validate() error {
 	for i, result := range a.Results {
 		if err := result.validate(); err != nil {
 			return fmt.Errorf("result %d: %w", i+1, err)
+		}
+		if a.SchemaVersion == SchemaVersionV2 && a.State == Complete &&
+			(result.Outcome == Error || result.Outcome == Skipped) {
+			return fmt.Errorf("result %d: a complete v2 run requires a pass or violation", i+1)
 		}
 		key := result.Key()
 		if _, exists := seen[key]; exists {

@@ -39,6 +39,8 @@ const usage = `usage:
                                          write knowledge.json, destroy the stand
   specter report import <results.json> <catalog.yaml>
                                          classify local results and write JSON to stdout
+  specter report confirm <first-results.json> <repeat-results.json> <catalog.yaml>
+                                         confirm repeated findings and write JSON to stdout
   specter diff <old.json> <new.json>      compare local reports and write JSON to stdout
 `
 

@@ -21,7 +21,7 @@ Last updated 2026-12-01. Update this file at the end of each step.
   `scope`, `os/exec` outside `stand`, and unlisted third-party imports).
 - CLI today: `version`, `scope check`, `config validate`,
   `stand check|smoke|down`, `recon` (writes `knowledge.json` to the run dir,
-  stand torn down after the run), `report import`, and `diff`.
+  stand torn down after the run), `report import|confirm`, and `diff`.
 
 ## What step 4 builds on
 
@@ -102,12 +102,12 @@ Completed work:
 
 ## Step 5 - reporting, confirmation, and diff
 
-The offline baseline diff is implemented. Repeat-run confirmation and
-Markdown output remain.
+The offline baseline diff and repeat-run confirmation are implemented.
+Markdown output remains.
 
 ### Baseline diff
 
-- Run `specter diff old.json new.json` with two local v1 reports for the
+- Run `specter diff old.json new.json` with two local v1 or v2 reports for the
   same project. It validates finding IDs and report coverage, then writes
   `project_id` and an ID-sorted `changes` array of `{id, status}` entries to
   stdout. Findings present in both reports are `open`.
@@ -120,16 +120,27 @@ Markdown output remain.
 - CLI tests cover all transitions, incomplete runs, malformed and
   contradictory reports, and large v1 reports with repeated catalog text.
 
-### Next: confirmation and Markdown
+### Repeat-run confirmation
 
-- A first violation remains `suspected`. Promote it to `confirmed` only after
-  two complete runs from separate clean fixtures record the same project ID,
-  finding ID, and violation. Confirmation requires producer-supplied run
-  identity and clean-run provenance. Existing v1 reports support baseline
-  diff and lack the provenance needed for confirmation.
-- Agree on the provenance contract before adding it. Test replay of the same
-  artifact, missing provenance, a different project, a partial repeat, and a
-  passing repeat.
+- Result artifacts and reports v2 add `run_id` and `fixture_id` as lowercase
+  UUID v4 strings and `clean_start` as a Boolean. The launcher allocates the
+  run ID per invocation and the fixture ID after provisioning a fresh
+  disposable fixture. Reuses must carry the original fixture ID. Specter
+  relies on the test producer for these assertions. A complete v2 run
+  records only passes and violations.
+- `specter report confirm <first-results.json> <repeat-results.json> <catalog.yaml>`
+  writes the repeat report. A repeated violation is `confirmed` when both
+  artifacts are complete v2 runs for the same project with distinct run and
+  fixture IDs and `clean_start: true`. The report records both sets of IDs.
+  A reused run or fixture ID fails confirmation. Legacy, incomplete, and
+  unclean runs leave repeat violations `suspected`. A passing repeat has no
+  finding for that check.
+- `report import` keeps findings `suspected` and preserves the artifact version
+  and provenance. The existing Vesper exporter emits v1. Synthetic v2
+  fixtures cover confirmation until Vesper's launcher supplies provenance.
+
+### Next: Markdown
+
 - Generate Markdown from the validated JSON report. Test stable ordering
   and escape source fields before rendering them as document text.
 

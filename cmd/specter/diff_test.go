@@ -79,8 +79,11 @@ func TestDiffRejectsInvalidReports(t *testing.T) {
 		{"invalid JSON", "JSON", func(report.Report, string) string { return "{" }},
 		{"trailing JSON", "JSON", func(r report.Report, _ string) string { return diffJSON(t, r) + " {}" }},
 		{"unsupported version", "schema version", func(r report.Report, _ string) string {
-			r.SchemaVersion = 2
+			r.SchemaVersion = 3
 			return diffJSON(t, r)
+		}},
+		{"legacy report with null provenance", "provenance", func(r report.Report, _ string) string {
+			return strings.Replace(diffJSON(t, r), `"coverage":`, `"clean_start":null,"coverage":`, 1)
 		}},
 		{"different projects", "project", func(r report.Report, _ string) string {
 			r.ProjectID = "elsewhere"

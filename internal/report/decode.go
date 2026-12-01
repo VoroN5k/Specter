@@ -7,10 +7,9 @@ import (
 	"fmt"
 	"io"
 	"regexp"
-	"strings"
-	"unicode"
 	"unicode/utf8"
 
+	"github.com/VoroN5k/specter/internal/jsoninput"
 	"github.com/VoroN5k/specter/internal/knowledge"
 	"github.com/VoroN5k/specter/internal/results"
 )
@@ -52,13 +51,16 @@ func decodeSnapshot(input io.Reader) (reportSnapshot, error) {
 	var r reportSnapshot
 	var version int
 	var diagnostics map[string]struct{}
+	var provenance results.Provenance
+	var confirmedAgainst *results.Provenance
+	var hasConfirmed, invalidStatus bool
 	seen := map[string]struct{}{}
 	for reader.json.More() {
 		token, err := reader.token()
 		if err != nil {
 			return reportSnapshot{}, fmt.Errorf("invalid report JSON: %w", err)
 		}
-		name := foldJSONName(token.(string))
+		name := jsoninput.FoldName(token.(string))
 		if _, exists := seen[name]; exists {
 			return reportSnapshot{}, errors.New("duplicate JSON object member in report")
 		}
@@ -71,11 +73,28 @@ func decodeSnapshot(input io.Reader) (reportSnapshot, error) {
 		case "STATE":
 			r.state, err = readValue[results.State](reader)
 		case "FINDINGS":
-			r.findings, err = readIDs(reader, validateFinding, "finding")
+			r.findings, err = readIDs(reader, func(finding Finding) (string, error) {
+				switch finding.Status {
+				case confirmed:
+					hasConfirmed = true
+				case suspected:
+				default:
+					invalidStatus = true
+				}
+				return validateFinding(finding)
+			}, "finding")
 		case "COVERAGE":
 			r.coverage, err = readValue[map[string]results.Outcome](reader)
 		case "DIAGNOSTICS":
 			diagnostics, err = readIDs(reader, validateDiagnostic, "diagnostic")
+		case "RUN_ID":
+			provenance.RunID, err = readValue[string](reader)
+		case "FIXTURE_ID":
+			provenance.FixtureID, err = readValue[string](reader)
+		case "CLEAN_START":
+			provenance.CleanStart, err = readValue[*bool](reader)
+		case "CONFIRMED_AGAINST":
+			confirmedAgainst, err = readValue[*results.Provenance](reader)
 		default:
 			return reportSnapshot{}, errors.New("unknown JSON member in report")
 		}
@@ -92,10 +111,27 @@ func decodeSnapshot(input io.Reader) (reportSnapshot, error) {
 	if _, err := reader.token(); err != io.EOF || source.N == 0 {
 		return reportSnapshot{}, errors.New("report must be a single JSON document")
 	}
-	if version != schemaVersion {
-		return reportSnapshot{}, errors.New("unsupported report schema version")
+	_, hasConfirmationMember := seen["CONFIRMED_AGAINST"]
+	if version == results.SchemaVersionV1 && (hasConfirmationMember || results.HasProvenanceMembers(seen)) {
+		return reportSnapshot{}, errors.New("report provenance requires schema version 2")
 	}
-	if err := r.validate(diagnostics); err != nil {
+	if err := provenance.Validate(version); err != nil {
+		return reportSnapshot{}, fmt.Errorf("report: %w", err)
+	}
+	if version == results.SchemaVersionV2 {
+		if invalidStatus {
+			return reportSnapshot{}, errors.New("invalid v2 finding status")
+		}
+		if hasConfirmed != hasConfirmationMember || (hasConfirmationMember && confirmedAgainst == nil) {
+			return reportSnapshot{}, errors.New("report confirmation provenance must accompany confirmed findings")
+		}
+	}
+	if confirmedAgainst != nil {
+		if err := validateConfirmation(version, r.state, provenance, *confirmedAgainst); err != nil {
+			return reportSnapshot{}, err
+		}
+	}
+	if err := r.validate(diagnostics, version); err != nil {
 		return reportSnapshot{}, err
 	}
 	return r, nil
@@ -110,7 +146,7 @@ func readValue[T any](reader reportReader) (T, error) {
 	}
 	tokens := json.NewDecoder(bytes.NewReader(data))
 	tokens.UseNumber()
-	if err := rejectDuplicateMembers(tokens); err != nil {
+	if _, err := jsoninput.UniqueMembers(tokens); err != nil {
 		return value, err
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
@@ -151,54 +187,14 @@ func readIDs[T any](reader reportReader, validate func(T) (string, error), label
 	return ids, nil
 }
 
-// The standard decoder otherwise accepts repeated members, allowing one
-// coverage outcome or run state to overwrite another. The input is valid JSON.
-func rejectDuplicateMembers(decoder *json.Decoder) error {
-	token, err := decoder.Token()
-	if err != nil {
-		return err
+func validateConfirmation(version int, state results.State, current, previous results.Provenance) error {
+	if version != results.SchemaVersionV2 || state != results.Complete || !current.IsClean() || !previous.IsClean() {
+		return errors.New("report confirmation requires complete v2 results and clean fixtures")
 	}
-	switch token {
-	case json.Delim('{'):
-		seen := map[string]struct{}{}
-		for decoder.More() {
-			member, err := decoder.Token()
-			if err != nil {
-				return err
-			}
-			name := foldJSONName(member.(string))
-			if _, exists := seen[name]; exists {
-				return errors.New("duplicate JSON object member in report")
-			}
-			seen[name] = struct{}{}
-			if err := rejectDuplicateMembers(decoder); err != nil {
-				return err
-			}
-		}
-	case json.Delim('['):
-		for decoder.More() {
-			if err := rejectDuplicateMembers(decoder); err != nil {
-				return err
-			}
-		}
-	default:
-		return nil
+	if err := previous.Validate(version); err != nil {
+		return fmt.Errorf("report confirmation: %w", err)
 	}
-	_, err = decoder.Token()
-	return err
-}
-
-// Match the Unicode simple folding used by encoding/json for field names.
-func foldJSONName(name string) string {
-	return strings.Map(func(r rune) rune {
-		for {
-			next := unicode.SimpleFold(r)
-			if next <= r {
-				return next
-			}
-			r = next
-		}
-	}, name)
+	return current.DistinctFrom(previous)
 }
 
 func validateFinding(finding Finding) (string, error) {
@@ -229,7 +225,7 @@ func validateDiagnostic(diagnostic results.CheckResult) (string, error) {
 	return key.ID(), nil
 }
 
-func (r reportSnapshot) validate(diagnostics map[string]struct{}) error {
+func (r reportSnapshot) validate(diagnostics map[string]struct{}, version int) error {
 	if !results.ValidProjectID(r.projectID) {
 		return errors.New("invalid report project ID")
 	}
@@ -256,6 +252,10 @@ func (r reportSnapshot) validate(diagnostics map[string]struct{}) error {
 	for id, outcome := range r.coverage {
 		if !findingID.MatchString(id) {
 			return errors.New("invalid ID in report coverage")
+		}
+		if version == results.SchemaVersionV2 && r.state == results.Complete &&
+			(outcome == results.Error || outcome == results.Skipped) {
+			return errors.New("complete v2 report coverage requires passes or violations")
 		}
 		switch outcome {
 		case results.Pass, results.Skipped:

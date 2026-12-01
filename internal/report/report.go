@@ -7,7 +7,10 @@ import (
 	"github.com/VoroN5k/specter/internal/results"
 )
 
-const schemaVersion = 1
+const (
+	suspected = "suspected"
+	confirmed = "confirmed"
+)
 
 type Endpoint struct {
 	Operation string `json:"operation"`
@@ -39,6 +42,8 @@ type Report struct {
 	Findings      []Finding                  `json:"findings"`
 	Coverage      map[string]results.Outcome `json:"coverage"`
 	Diagnostics   []results.CheckResult      `json:"diagnostics"`
+	results.Provenance
+	ConfirmedAgainst *results.Provenance `json:"confirmed_against,omitempty"`
 }
 
 // Build classifies an artifact and projects it into the JSON report schema.
@@ -48,18 +53,19 @@ func Build(artifact results.Artifact, registry *modules.Registry) (Report, error
 		return Report{}, err
 	}
 	report := Report{
-		SchemaVersion: schemaVersion,
+		SchemaVersion: artifact.SchemaVersion,
 		ProjectID:     artifact.ProjectID,
 		State:         artifact.State,
 		Findings:      make([]Finding, 0, len(classified)),
 		Coverage:      make(map[string]results.Outcome, len(artifact.Results)),
 		Diagnostics:   []results.CheckResult{},
+		Provenance:    artifact.Provenance,
 	}
 	for _, finding := range classified {
 		report.Findings = append(report.Findings, Finding{
 			ID:       finding.ID(),
 			Severity: finding.Severity,
-			Status:   "suspected",
+			Status:   suspected,
 			Module:   finding.Key.Module,
 			Endpoint: Endpoint{Operation: finding.Key.Operation, Resource: finding.Key.Resource},
 			Evidence: Evidence{CheckKey: finding.Key.CheckKey, Outcome: results.Violation},

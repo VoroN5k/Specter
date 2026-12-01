@@ -54,7 +54,8 @@ func TestDecodeRejectsInvalidArtifact(t *testing.T) {
 		from string
 		to   string
 	}{
-		{"unknown version", `"schema_version": 1`, `"schema_version": 2`},
+		{"unknown version", `"schema_version": 1`, `"schema_version": 3`},
+		{"v2 missing provenance", `"schema_version": 1`, `"schema_version": 2`},
 		{"missing inventory", `"results": [`, `"unknown": [`},
 		{"unknown outcome", `"outcome":"pass"`, `"outcome":"failed"`},
 		{"duplicate check", `"check_key":"sharing-policy","operation":"POST"`, `"check_key":"owner-policy","operation":"GET"`},
