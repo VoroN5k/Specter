@@ -4,12 +4,15 @@ Last updated 2026-12-01. Update this file at the end of each step.
 
 ## State
 
-- Steps 1-3 of the build order (see `AGENTS.md`) are done at `5100248` on
-  `origin/main` as tracked locally. CI green (Go 1.26.x + stable, lint) per
-  the previous handoff. The local head before this update was the docs-only
-  commit `fc5c584`.
-- Baseline re-checked 2026-12-01: `go test ./...` passed in all 10 packages,
-  `golangci-lint run` reported `0 issues`, and the CLI built successfully.
+- Local `main` contains baseline diff (`f781830`) and repeat-run
+  confirmation (`1f407c8`). The next step is Markdown report output.
+  At handoff, tracked `origin/main` is nine commits behind local `main`.
+- The confirmation step passed `go test -count=1 ./...` (including scope
+  and architecture tests), `golangci-lint run` (0 issues), and
+  `go build ./...` on 2026-12-01. The saved Vesper v1 artifact still imports.
+  The Docker-gated test and a live Vesper v2 confirmation were not run.
+- Owner edits in `AGENTS.md` and `CLAUDE.md` predate the diff and confirmation
+  work. Treat those edits as owner work.
 - Full Vesper recon passed after the psql stdin change. The stand became
   healthy in 43 seconds. Recon recorded 5 pages, 63 endpoints, 50 socket
   events, and 4 actors in `reports/20261201-191349/knowledge.json`. The
@@ -141,8 +144,13 @@ Markdown output remains.
 
 ### Next: Markdown
 
-- Generate Markdown from the validated JSON report. Test stable ordering
-  and escape source fields before rendering them as document text.
+- Discuss and approve the Markdown command and output structure before
+  implementation. Render validated local v1 and v2 JSON reports, preserving
+  finding IDs and statuses. Use synthetic findings to test stable ordering
+  and Markdown escaping of imported fields.
+- The saved Vesper v1 report can exercise the empty-report case. Vesper's
+  producer upgrade is a separate task, and synthetic v2 reports can exercise
+  confirmed findings in the Markdown renderer.
 
 ## Recon backlog
 
